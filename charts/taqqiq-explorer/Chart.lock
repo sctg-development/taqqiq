@@ -1,0 +1,6 @@
+dependencies:
+- name: cloudflared
+  repository: https://helm-repo.highcanfly.club/
+  version: 0.2.4
+digest: sha256:decf78dc00aa636c031cc476bd085bbeacefebe40bb88048a2d9b77d3d776c49
+generated: "2026-12-23T13:41:36.792942+01:00"

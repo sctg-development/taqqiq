@@ -208,6 +208,9 @@ jobs:
       # Installs the Docker image of the same version.
       - name: Helm chart
         run: |
+          # The package contains the cloudflared chart, in the version of Chart.lock.
+          helm repo add highcanfly https://helm-repo.highcanfly.club/
+          helm dependency build charts/taqqiq-explorer
           helm package charts/taqqiq-explorer -d dist
           cd dist && sha256sum ./*.tgz > chart.sha256
       # Checked again, so that a file damaged in transit is never published.

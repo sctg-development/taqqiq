@@ -8,3 +8,10 @@ version: 0.1.0
 appVersion: "0.1.0"
 # Source code, manual and issues.
 home: https://github.com/sctg-development/taqqiq
+# Optional public access through a Cloudflare tunnel, without opening any port. After a
+# change of version: `helm dependency update`, then commit Chart.lock.
+dependencies:
+  - name: cloudflared
+    version: 0.2.4
+    repository: https://helm-repo.highcanfly.club/
+    condition: cloudflared.enabled

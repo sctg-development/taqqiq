@@ -1,7 +1,8 @@
 {{/*
 Gives the pod a stable name inside the cluster.
 */}}
-# Internal entry point, for the ingress or for `kubectl port-forward`.
+{{- include "taqqiq.checkTunnel" . }}
+# Internal entry point, for the ingress, the tunnel or `kubectl port-forward`.
 apiVersion: v1
 kind: Service
 metadata:

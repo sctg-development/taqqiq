@@ -16,4 +16,6 @@
 /web/node_modules
 /web/dist/*
 !/web/dist/.gitkeep
+# Charts downloaded by `helm dependency build`, from the versions in Chart.lock
+/charts/*/charts
 .DS_Store

@@ -38,12 +38,19 @@ jobs:
       # Rendered with every option, as unused branches are where mistakes hide.
       - name: Helm chart
         run: |
+          # The repository must be known by name before the locked version can be fetched.
+          helm repo add highcanfly https://helm-repo.highcanfly.club/
+          helm dependency build charts/taqqiq-explorer
           accounts='users[0].user=a,users[0].password=password1,users[0].role=admin,database.key=k'
           helm lint charts/taqqiq-explorer --set "$accounts"
           helm template t charts/taqqiq-explorer --set "$accounts" > /dev/null
           # Secrets managed outside, own certificate and public address.
           helm template t charts/taqqiq-explorer --set usersSecret=a,database.keySecret=b,tls.existingSecret=c \
             --set ingress.enabled=true,ingress.hostname=example.org,ingress.tls.certIssuer=d > /dev/null
+          # Cloudflare tunnel, then one that points nowhere and must be refused.
+          tunnel='cloudflared.enabled=true,cloudflared.credentials.AccountTag=invented,cloudflared.credentials.TunnelSecret=invented,cloudflared.credentials.TunnelID=invented'
+          helm template taqqiq-explorer charts/taqqiq-explorer --set "$accounts,$tunnel" > /dev/null
+          if helm template other charts/taqqiq-explorer --set "$accounts,$tunnel" > /dev/null 2>&1; then exit 1; fi
       # The migration needs a cluster and the data: only its syntax can be checked here.
       - name: Migration scripts
         run: |

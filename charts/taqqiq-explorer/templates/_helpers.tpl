@@ -43,6 +43,22 @@ be silently altered.
 {{- end }}
 
 {{/*
+Refuses a tunnel that cannot work. The configuration is a plain text for the cloudflared
+chart, which does not check it: the mistake would only show as a "Bad gateway" page.
+*/}}
+{{- define "taqqiq.checkTunnel" -}}
+{{- with .Values.cloudflared }}
+{{- if .enabled }}
+{{- $origin := printf "https://%s:%v" (include "taqqiq.name" $) $.Values.service.port }}
+{{- if not (contains (printf "service: %s\n" $origin) .config) }}{{ fail (printf "cloudflared.config must contain `service: %s`" $origin) }}{{ end }}
+{{- range $key := list "AccountTag" "TunnelSecret" "TunnelID" }}
+{{- if not (get $.Values.cloudflared.credentials $key | default "" | regexMatch "^[^ ]{8,}$") }}{{ fail (printf "cloudflared.credentials.%s is required" $key) }}{{ end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/*
 Settings common to all containers. They all use the same image: only one download, and
 versions that cannot differ. Nothing in it needs to write outside the mounted volumes.
 */}}

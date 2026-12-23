@@ -72,6 +72,76 @@ pod after changing it.
 If SOPS decrypts Helm **values** instead (helm-secrets), put `users` and `database.key` in
 that values file. The chart creates the Secret and restarts the pod on changes.
 
+## Cloudflare tunnel
+
+`cloudflared.enabled: true` adds the `cloudflared` chart: a second pod opens the tunnel from
+the inside, so that no port nor address of the cluster is exposed. Leave `ingress` off.
+
+1. Create the tunnel and its DNS name, on any computer:
+
+   ```sh
+   cloudflared tunnel login
+   cloudflared tunnel create taqqiq-tunnel          # writes ~/.cloudflared/<UUID>.json
+   cloudflared tunnel route dns taqqiq-tunnel taqqiq.example.org
+   ```
+
+2. The credentials of that chart can only be given as values. With Argo CD and helm-secrets,
+   wrap the chart in one of your own repository, with the version in `Chart.yaml`:
+
+   ```yaml
+   dependencies:
+     - name: taqqiq-explorer
+       version: 0.1.0
+       repository: https://charts.example.org/    # any repository holding the package
+   ```
+
+   `values.yaml`:
+
+   ```yaml
+   taqqiq-explorer:
+     cloudflared:
+       enabled: true
+       TunnelID: taqqiq-tunnel
+       config: |
+         tunnel: taqqiq-tunnel
+         credentials-file: /etc/cloudflared/creds/credentials.json
+         metrics: 0.0.0.0:2000
+         no-autoupdate: true
+         ingress:
+           - hostname: taqqiq.example.org
+             service: https://taqqiq-explorer:443
+             originRequest: { noTLSVerify: true }
+           - service: http_status:404
+   ```
+
+   `secrets.sops.yaml`, encrypted, listed as `secrets://secrets.sops.yaml` in `valueFiles`:
+
+   ```yaml
+   taqqiq-explorer:
+     users:
+       - { user: alice, password: "a long password", role: admin }
+     database: { key: the key given to encrypt-database.sh }
+     cloudflared:
+       credentials: { AccountTag: "...", TunnelSecret: "...", TunnelID: "..." }
+   ```
+
+3. Name the Argo CD application `taqqiq-explorer`: `https://taqqiq-explorer:443` is made from
+   the release name. The chart refuses a configuration that does not match.
+
+Good to know:
+
+- `noTLSVerify` is needed because the certificate of the pod is self-signed. The server only
+  speaks HTTPS: `http://` would give "Bad gateway".
+- **Leave `cert` out** (`cert.pem`). A tunnel with a credentials file runs without it, that
+  chart would store it readable in a ConfigMap, and it can manage all tunnels of the account.
+- `cloudflared` does not see changes of its configuration:
+  `kubectl rollout restart deploy/cloudflared`.
+- One tunnel per namespace: the name of the deployment, `cloudflared`, is fixed.
+- The address is public, and only the passwords of this application protect the data.
+  Cloudflare Access, or oauth2-proxy between the tunnel and the service, adds a
+  second barrier. With oauth2-proxy, disable this tunnel and use one of your wrapper, as the
+  check above expects a direct link.
+
 ## Ingress
 
 The server only speaks HTTPS, so the ingress must reach it over HTTPS. The default

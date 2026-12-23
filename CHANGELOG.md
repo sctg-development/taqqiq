@@ -19,7 +19,7 @@ section whose heading matches the tag.
   the bills of materials in Dolibarr.
 - Executables for Linux, macOS and Windows, and a Docker image for amd64 and arm64.
 - Helm chart for disposable deployments: encrypted database loaded and accounts created
-  at each start, no persistent volume.
+  at each start, no persistent volume, optional Cloudflare tunnel.
 - Migration of the whole archive to a separate Dolibarr.
 
 [0.1.0]: https://github.com/sctg-development/taqqiq/releases/tag/v0.1.0

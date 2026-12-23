@@ -2,6 +2,9 @@ Taqqiq Explorer is starting: it downloads and decrypts its database first (about
 
 {{ if .Values.ingress.enabled -}}
 Address: https://{{ .Values.ingress.hostname }}
+{{- else if .Values.cloudflared.enabled -}}
+Address: the hostname in cloudflared.config, once the tunnel is registered:
+kubectl -n {{ .Release.Namespace }} logs deploy/cloudflared | grep Registered
 {{- else -}}
 kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "taqqiq.name" . }} 8443:{{ .Values.service.port }}
 Address: https://localhost:8443
