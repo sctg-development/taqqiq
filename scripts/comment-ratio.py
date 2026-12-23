@@ -11,11 +11,13 @@ import sys
 THRESHOLD = 0.30
 # Markers of whole-line comments and of comment blocks, by file extension.
 STYLES = {
-    ".rs": ("//", None), ".toml": ("#", None), ".py": ("#", '"""'), ".sh": ("#", None), ".yml": ("#", None),
+    ".rs": ("//", None), ".toml": ("#", None), ".py": ("#", '"""'), ".sh": ("#", None), ".yml": ("#", None), ".yaml": ("#", "*/}}"),
+    ".php": ("//", "*/"), ".tpl": ("#", "*/}}"),
     ".ts": ("//", "*/"), ".tsx": ("//", "*/"), ".css": (None, "*/"),
 }
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-FILES = ["Cargo.toml", "web/vite.config.ts", *(str(p.relative_to(ROOT)) for d in ("src", "web/src", "scripts", "migration", ".github", ".github/workflows")
+FILES = ["Cargo.toml", "web/vite.config.ts", *(str(p.relative_to(ROOT)) for d in ("src", "web/src", "scripts", "migration", ".github", ".github/workflows",
+                                                                "charts/taqqiq-explorer", "charts/taqqiq-explorer/templates")
          for p in sorted((ROOT / d).glob("*")) if p.suffix in STYLES)]
 
 
@@ -35,9 +37,9 @@ def count(path):
             # A one-line docstring opens and closes on the same line.
             inside = line.count('"""') == 1
         # JSX comments are wrapped in braces: {/* ... */}
-        elif block_end == "*/" and line.startswith(("/*", "{/*")):
+        elif block_end in ("*/", "*/}}") and line.startswith(("/*", "{/*", "{{/*")):
             comments += 1
-            inside = "*/" not in line
+            inside = block_end not in line
         elif line_mark and line.startswith(line_mark):
             comments += 1
         else:

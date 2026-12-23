@@ -23,6 +23,7 @@ taqqiq-explorer user <name> [--admin]         # creates an account or changes it
 taqqiq-explorer serve --address 0.0.0.0 --port 443 --cert chain.pem --key key.pem
 ```
 
+`users <file>` creates several accounts at once from a JSON list (see `--help`).
 `TAQQIQ_PASSWORD` replaces the password prompt in scripts. By default the server only
 accepts the local computer. Stop it before `index` and restart it after `import` or `index`.
 
@@ -44,9 +45,30 @@ volume: converted database, accounts, certificate, and the optional model in
 `/data/model`. The program runs as user 10001, which must be able to write to a mounted
 directory. In a cluster, provide a real certificate with `--cert` and `--key`.
 
+## Encrypted backup of the company data
+
+`_sensitive_datas_project/` holds two encrypted files. The key is `CRYPTOKEN` in `.env`,
+which is not in the repository: its owner keeps it in a password manager. In a fresh
+clone, put `.env` back first.
+
+| File | Content | Used by |
+|---|---|---|
+| `_sensitive_datas.tar.xz.enc` | everything listed in `files_to_backup.txt`: ERP files, Dolibarr export, `.env` | the owner, to restore the project |
+| `solune.db.xz.enc` | the converted database only | the Helm chart, see [section 10](10-kubernetes.md) |
+
+```sh
+git submodule update --init
+PROJECT_ROOT=$PWD ./_sensitive_datas/store_sensitive_datas     # encrypt
+PROJECT_ROOT=$PWD ./_sensitive_datas/restore_sensitive_datas   # decrypt, in a fresh clone
+```
+
+Every new version stays in the Git history for ever (42 MB for the first file): encrypt
+again only when the data changed.
+
 ## Publishing a version
 
-1. Change `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and add a
+1. Change `version` in `Cargo.toml` and both versions in `charts/taqqiq-explorer/Chart.yaml`,
+   run `cargo check` to update `Cargo.lock`, and add a
    section to `CHANGELOG.md`: it becomes the release notes.
 2. Optional rehearsal, which publishes nothing: `gh workflow run release.yml`.
 3. `git tag v1.2.3 && git push origin v1.2.3`.

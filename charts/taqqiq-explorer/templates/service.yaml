@@ -1,0 +1,26 @@
+{{/*
+Gives the pod a stable name inside the cluster.
+*/}}
+# Internal entry point, for the ingress or for `kubectl port-forward`.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "taqqiq.name" . }}
+  labels:
+    {{- include "taqqiq.labels" . | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  # ClusterIP by default: not reachable from outside the cluster.
+  type: {{ .Values.service.type }}
+  # Same labels as the pods.
+  selector:
+    {{- include "taqqiq.selector" . | nindent 4 }}
+  ports:
+    # The name also tells some ingress controllers to use HTTPS.
+    - name: https
+      port: {{ .Values.service.port }}
+      # Refers to the name of the port in the deployment.
+      targetPort: https

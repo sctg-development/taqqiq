@@ -1,0 +1,76 @@
+# Taqqiq Explorer, without persistent storage: at each start the pod downloads the
+# encrypted database, decrypts it and creates the accounts. Deleting the release leaves
+# nothing behind. Guide: doc/10-kubernetes.md
+
+image:
+  repository: sctg/taqqiq-explorer
+  # Empty: the version of the chart.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Accounts, all created again at each start. Roles: reader, or admin (who also sees bank
+# details and staff records). Passwords need 8 characters and must be quoted.
+#   users:
+#     - user: alice
+#       password: "a long password"
+#       role: admin
+users: []
+# Instead of `users`: name of a Secret whose key `users.json` holds the same list in
+# JSON. For secrets managed outside the chart.
+usersSecret: ""
+
+database:
+  # Key given to scripts/encrypt-database.sh.
+  key: ""
+  # Instead of `key`: name of a Secret holding it under the name `key`.
+  keySecret: ""
+  # Empty: the database published with this version of the chart.
+  url: ""
+  # Checksum of the encrypted file, updated by scripts/encrypt-database.sh. Another file
+  # is refused. To be changed together with `url`.
+  sha256: "cb8b6863b9fe47fabb533d78f43827733391293468af781bf3de14c53862653c"
+
+# Language model of the search by meaning (135 MB, downloaded from Hugging Face at each
+# start and checked). Without it, the search only compares words.
+model:
+  enabled: true
+
+# Where the decrypted database is kept. "Memory" never writes it to the disk of the node,
+# but counts in the memory limit below; "" uses the disk.
+storage:
+  medium: Memory
+  sizeLimit: 512Mi
+
+# The server only speaks HTTPS, with a self-signed certificate unless this names a
+# Secret of type kubernetes.io/tls. The ingress must therefore reach it over HTTPS.
+tls:
+  existingSecret: ""
+
+service:
+  type: ClusterIP
+  port: 443
+  # Traefik needs here: traefik.ingress.kubernetes.io/service.serversscheme: https
+  annotations: {}
+
+ingress:
+  enabled: false
+  hostname: ""
+  ingressClassName: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/backend-protocol: HTTPS
+  tls:
+    # cert-manager ClusterIssuer that provides the public certificate.
+    certIssuer: ""
+
+# About 650 MB for the server with its model, and 240 MB of files in memory.
+resources:
+  requests:
+    cpu: 100m
+    memory: 1Gi
+  limits:
+    memory: 1536Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

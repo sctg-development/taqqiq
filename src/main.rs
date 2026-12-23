@@ -58,6 +58,13 @@ enum Command {
         #[arg(long)]
         admin: bool,
     },
+    /// Creates or updates all the accounts listed in a JSON file.
+    ///
+    /// Content: `[{"user": "...", "password": "...", "role": "reader"}, ...]`, the role
+    /// being `reader` or `admin`. Meant for automated deployments.
+    Users {
+        file: PathBuf,
+    },
     /// Starts the HTTPS server (HTTP/2 is negotiated automatically).
     Serve {
         #[arg(long, default_value = "127.0.0.1")]
@@ -98,12 +105,19 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
                 Ok(p) => p,
                 Err(_) => rpassword::prompt_password("Password: ")?,
             };
-            if password.chars().count() < 8 {
-                return Err("the password must have at least 8 characters".into());
-            }
-            let role = if admin { auth::ADMIN } else { "reader" };
+            check_password(&password)?;
+            let role = if admin { auth::ADMIN } else { auth::READER };
             auth::Auth::open(&cli.data).await?.set_user(&name, &password, role).await?;
             println!("account \"{name}\" saved ({role})");
+            Ok(())
+        }
+        Command::Users { file } => {
+            let accounts = read_accounts(&std::fs::read_to_string(file)?)?;
+            let auth = auth::Auth::open(&cli.data).await?;
+            for a in &accounts {
+                auth.set_user(&a.user, &a.password, &a.role).await?;
+            }
+            println!("{} accounts saved", accounts.len());
             Ok(())
         }
         // The default address only accepts this computer: opening the ERP's data to
@@ -139,6 +153,47 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             Ok(())
         }
     }
+}
+
+/// An account as described in the file of the `users` command.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Account {
+    user: String,
+    password: String,
+    role: String,
+}
+
+/// Refuses passwords that are too easy to guess.
+fn check_password(password: &str) -> Result<(), Box<dyn Error + Send + Sync>> {
+    if password.chars().count() < 8 {
+        return Err("the password must have at least 8 characters".into());
+    }
+    Ok(())
+}
+
+/// Reads and checks a list of accounts, all of them before any is saved.
+///
+/// # Errors
+/// Fails on the first invalid account, given by its position only: the parser's own
+/// messages quote the faulty value, and passwords would end up in the logs.
+fn read_accounts(json: &str) -> Result<Vec<Account>, Box<dyn Error + Send + Sync>> {
+    let list: Vec<serde_json::Value> = serde_json::from_str(json).map_err(|_| "the file is not a JSON list")?;
+    let mut names = std::collections::HashSet::new();
+    list.into_iter().enumerate().map(|(i, value)| {
+        let at = i + 1;
+        let account: Account = serde_json::from_value(value)
+            .map_err(|_| format!("account {at}: expected the texts user, password and role"))?;
+        check_password(&account.password).map_err(|e| format!("account {at}: {e}"))?;
+        // A misspelt role must not silently give fewer or more rights.
+        if ![auth::ADMIN, auth::READER].contains(&account.role.as_str()) {
+            return Err(format!("account {at}: the role must be reader or admin").into());
+        }
+        if account.user.is_empty() || !names.insert(account.user.clone()) {
+            return Err(format!("account {at}: empty or repeated user name").into());
+        }
+        Ok(account)
+    }).collect()
 }
 
 /// Assembles the web server. Separate from `main` so that tests can use it.
@@ -271,6 +326,21 @@ mod tests {
         assert_eq!(answer.status(), Status::Ok);
         let token = answer.into_json::<Value>().await.unwrap()["token"].as_str().unwrap().to_owned();
         Header::new("Authorization", format!("Bearer {token}"))
+    }
+
+    /// A list is accepted or refused as a whole, and errors never quote a password.
+    #[test]
+    fn account_lists_are_checked_without_leaking_passwords() {
+        let one = |password: &str, role: &str| format!(r#"[{{"user":"a","password":{password},"role":"{role}"}}]"#);
+        assert_eq!(read_accounts(&one(r#""long-enough""#, "admin")).unwrap()[0].role, "admin");
+        // In order: too short, unquoted number, unknown role.
+        for bad in [one(r#""secret7""#, "reader"), one("1234567890", "reader"), one(r#""long-enough""#, "boss")] {
+            let message = read_accounts(&bad).err().expect("must be refused").to_string();
+            assert!(message.starts_with("account 1"), "{message}");
+            assert!(!message.contains("secret7") && !message.contains("1234567890"), "{message}");
+        }
+        let twice = r#"[{"user":"a","password":"password-1","role":"reader"},{"user":"a","password":"password-2","role":"admin"}]"#;
+        assert!(read_accounts(twice).is_err());
     }
 
     /// The two promises of the security section: nothing without a session, and bank

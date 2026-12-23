@@ -1,0 +1,164 @@
+{{/*
+The only pod of the application, and how it is prepared at each start:
+
+  load-database -> load-model (optional) -> create-users -> explorer
+
+Kubernetes runs the first three one after the other, and starts the server only once all
+have succeeded. When one fails, it is retried with increasing delays, and its log tells
+why: `kubectl logs deploy/<name> -c load-database`.
+
+They pass their files to the server through the "data" volume, which exists only as long
+as the pod. A restart therefore starts again from the published database and from the
+accounts of the Secret: whatever was changed in between is lost, by design.
+
+Settings common to the four containers are in `taqqiq.container` (_helpers.tpl).
+*/}}
+{{- $name := include "taqqiq.name" . }}
+{{/* The database is published in the repository, under the tag of the same version. */}}
+{{- $url := printf "https://raw.githubusercontent.com/sctg-development/taqqiq/v%s/_sensitive_datas_project/solune.db.xz.enc" .Chart.AppVersion }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "taqqiq.labels" . | nindent 4 }}
+spec:
+  # Not adjustable: each pod signs sessions with its own key, so a second one would
+  # reject the users of the first.
+  replicas: 1
+  # Without Recreate, a second pod would run during updates, for the same reason.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "taqqiq.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "taqqiq.labels" . | nindent 8 }}
+      annotations:
+        # Restarts the pod when an account or the key changes in the values.
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      # The application never talks to Kubernetes.
+      automountServiceAccountToken: false
+      # The number is the one of the user created in the Dockerfile.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        # Gives the volumes below to that user.
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      # Run one after the other. The key and the passwords are only given to the
+      # container that needs them, never to the server.
+      initContainers:
+        # Stops the deployment if the key is wrong or the file is not the expected one.
+        - name: load-database
+          {{- include "taqqiq.container" . | nindent 10 }}
+          command: [load-database.sh, /data]
+          env:
+            - name: DATABASE_URL
+              value: {{ .Values.database.url | default $url | quote }}
+            # Protects against a file changed at the source.
+            - name: DATABASE_SHA256
+              value: {{ .Values.database.sha256 | quote }}
+            - name: DATABASE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.keySecret | default $name }}
+                  key: key
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+        {{- if .Values.model.enabled }}
+        # Checks what it downloads against checksums written in the script.
+        - name: load-model
+          {{- include "taqqiq.container" . | nindent 10 }}
+          command: [fetch-model.sh, /data]
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+        {{- end }}
+        # Accepts the whole list or nothing. Its messages never quote a password.
+        - name: create-users
+          {{- include "taqqiq.container" . | nindent 10 }}
+          args: [users, /secret/users.json]
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            # Mounted here only.
+            - { name: users, mountPath: /secret, readOnly: true }
+      containers:
+        - name: explorer
+          {{- include "taqqiq.container" . | nindent 10 }}
+          args:
+            - serve
+            # The default, 127.0.0.1, could not be reached from outside the pod.
+            - --address=0.0.0.0
+            {{- if .Values.tls.existingSecret }}
+            - --cert=/tls/tls.crt
+            - --key=/tls/tls.key
+            {{- end }}
+          ports:
+            # Above 1024, as an ordinary user cannot open lower ports.
+            - name: https
+              containerPort: 8443
+          # Loading the language model takes a few seconds, more on a busy node.
+          startupProbe:
+            httpGet: { path: /, port: https, scheme: HTTPS }
+            periodSeconds: 3
+            failureThreshold: 60
+          # The page is public, so that checking it needs no account.
+          readinessProbe:
+            httpGet: { path: /, port: https, scheme: HTTPS }
+          # Restarts a blocked server. Slower than the others, to spare a busy one.
+          livenessProbe:
+            httpGet: { path: /, port: https, scheme: HTTPS }
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+            {{- if .Values.tls.existingSecret }}
+            - { name: tls, mountPath: /tls, readOnly: true }
+            {{- end }}
+      volumes:
+        # Disappears with the pod: this is what makes the deployment disposable.
+        - name: data
+          emptyDir:
+            # In memory by default: decrypted data never reaches the disk of the node.
+            medium: {{ .Values.storage.medium | quote }}
+            sizeLimit: {{ .Values.storage.sizeLimit }}
+        # The root of the containers is read-only; libraries may need this directory.
+        - name: tmp
+          emptyDir: {}
+        # Only the accounts: the same Secret may also hold the database key.
+        - name: users
+          secret:
+            secretName: {{ .Values.usersSecret | default $name }}
+            items:
+              - { key: users.json, path: users.json }
+        {{- with .Values.tls.existingSecret }}
+        # Usually created and renewed by cert-manager.
+        - name: tls
+          secret:
+            secretName: {{ . }}
+        {{- end }}
+      {{- with .Values.nodeSelector }}
+      # The image runs on amd64 and arm64 nodes, so this is rarely needed.
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

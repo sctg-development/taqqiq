@@ -28,7 +28,12 @@ RUN cargo build --release --locked
 
 # --- Stage 3: what is published ---
 FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+# Only used by the two scripts below, before the server starts (see charts/).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl openssl xz-utils \
+ && rm -rf /var/lib/apt/lists/*
 COPY LICENSE /usr/share/doc/taqqiq-explorer/LICENSE
+COPY scripts/load-database.sh scripts/fetch-model.sh /usr/local/bin/
 COPY --from=server /src/target/release/taqqiq-explorer /usr/local/bin/taqqiq-explorer
 # An ordinary account: the server handles untrusted requests and needs no privilege.
 # The number is fixed so that the rights of a mounted directory can be prepared.

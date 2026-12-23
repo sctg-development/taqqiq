@@ -6,6 +6,8 @@
 !LICENSE
 !src
 !assets
+!scripts/load-database.sh
+!scripts/fetch-model.sh
 !web
 web/node_modules
 web/dist

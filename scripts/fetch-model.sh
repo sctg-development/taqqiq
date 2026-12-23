@@ -16,7 +16,9 @@ curl -fL "$base/tokenizer.json" -o "$target/tokenizer.json.part"
 
 # Checked before the final names are given, so that a damaged or tampered file is
 # never loaded.
-(cd "$target" && shasum -a 256 -c - <<SUMS
+# macOS has shasum, small Linux images only sha256sum.
+sum=$(command -v sha256sum || echo "shasum -a 256")
+(cd "$target" && $sum -c - <<SUMS
 4d24e2bc01a447951524466ef533e52944bf48509e6552810bcee1a2711cb02c  model.onnx.part
 0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39  tokenizer.json.part
 SUMS

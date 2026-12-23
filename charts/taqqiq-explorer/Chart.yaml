@@ -1,0 +1,10 @@
+# Same version numbers as the application: they are released together, and the chart
+# uses appVersion to choose the image and the encrypted database.
+apiVersion: v2
+name: taqqiq-explorer
+description: Disposable, read-only explorer of an archived ERP database
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+# Source code, manual and issues.
+home: https://github.com/sctg-development/taqqiq

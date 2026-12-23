@@ -1,0 +1,47 @@
+{{/*
+Optional public address. Its certificate is the one seen by browsers. It is unrelated to
+the certificate of the server itself (`tls.existingSecret`), which only protects the
+traffic between the ingress controller and the pod.
+*/}}
+{{- if .Values.ingress.enabled }}
+{{- $host := required "ingress.hostname is required" .Values.ingress.hostname }}
+# Public address, off by default: exposing business data must be a deliberate choice.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "taqqiq.name" . }}
+  labels:
+    {{- include "taqqiq.labels" . | nindent 4 }}
+  # The default values ask ingress-nginx to talk HTTPS to the pod.
+  annotations:
+    {{- with .Values.ingress.tls.certIssuer }}
+    cert-manager.io/cluster-issuer: {{ . }}
+    {{- end }}
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  # Chooses the controller, when a cluster has several.
+  ingressClassName: {{ .Values.ingress.ingressClassName }}
+  rules:
+    # A single host, required above.
+    - host: {{ $host }}
+      http:
+        paths:
+          - path: /
+            # Everything: the page handles its own addresses.
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "taqqiq.name" . }}
+                # By name, since its number can be changed.
+                port:
+                  name: https
+  # Without an issuer, the default certificate of the controller is used.
+  {{- if .Values.ingress.tls.certIssuer }}
+  tls:
+    - hosts: [{{ $host }}]
+      # Created by cert-manager.
+      secretName: {{ include "taqqiq.name" . }}-ingress
+  {{- end }}
+{{- end }}

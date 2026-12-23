@@ -28,6 +28,8 @@ const KEY_LENGTH: usize = 32;
 /// Role allowed to see bank details and staff records.
 // Any other role is a plain reader. Roles are chosen on the command line only.
 pub const ADMIN: &str = "admin";
+/// Role with everything else: bank details masked, staff records hidden.
+pub const READER: &str = "reader";
 
 /// Verified identity, available to any route taking a `User` argument. A route
 /// without that argument is public.

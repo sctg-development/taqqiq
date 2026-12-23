@@ -1,0 +1,11 @@
+Taqqiq Explorer is starting: it downloads and decrypts its database first (about a minute).
+
+{{ if .Values.ingress.enabled -}}
+Address: https://{{ .Values.ingress.hostname }}
+{{- else -}}
+kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "taqqiq.name" . }} 8443:{{ .Values.service.port }}
+Address: https://localhost:8443
+{{- end }}
+
+If it does not start, the reason is in:
+kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "taqqiq.name" . }} --all-containers

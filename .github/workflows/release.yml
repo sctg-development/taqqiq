@@ -160,15 +160,23 @@ jobs:
 
   # Rehearsal of the Docker image, without publishing it.
   docker-rehearsal:
-    name: Docker image (not published)
+    name: Docker image, ${{ matrix.arch }} (not published)
     needs: check
     if: github.ref_type != 'tag'
-    runs-on: ubuntu-26.04
+    # Both published architectures, as the Helm chart may run on either. Each on its own
+    # kind of machine: emulation would take an hour.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-26.04 }
+          - { arch: arm64, runner: ubuntu-26.04-arm }
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # On one architecture only: the ARM executable is already tested above.
+      # The Dockerfile used by the real publication, so that its mistakes show here.
       - run: docker build -t taqqiq-explorer:rehearsal .
       # The same checks as the archives. The empty database is created in the volume
       # first, by the image's own user, which also checks that this user can write.
@@ -178,10 +186,11 @@ jobs:
           docker run --rm --entrypoint sh -v smoke:/data taqqiq-explorer:rehearsal -c ': > /data/solune.db'
           scripts/smoke-test.sh scripts/docker-as-exe.sh
 
-  # Only once all five executables are built and tested.
+  # Last, once the executables are tested and the image published: the chart attached to
+  # the release needs that image.
   release:
     name: GitHub release
-    needs: [check, build]
+    needs: [check, build, docker-attest]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-26.04
     permissions:
@@ -196,6 +205,11 @@ jobs:
           pattern: archive-*
           path: dist
           merge-multiple: true
+      # Installs the Docker image of the same version.
+      - name: Helm chart
+        run: |
+          helm package charts/taqqiq-explorer -d dist
+          cd dist && sha256sum ./*.tgz > chart.sha256
       # Checked again, so that a file damaged in transit is never published.
       - name: Checksums
         working-directory: dist
@@ -213,7 +227,7 @@ jobs:
           awk -v h="## [$VERSION]" 'index($0, h) == 1 { on = 1; next } on && /^(## )?\[/ { exit } on' \
             CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" --verify-tag --title "Taqqiq Explorer $VERSION" \
-            --notes-file "$RUNNER_TEMP/notes.md" dist/*.tar.xz dist/*.zip dist/SHA256SUMS
+            --notes-file "$RUNNER_TEMP/notes.md" dist/*.tar.xz dist/*.zip dist/*.tgz dist/SHA256SUMS
 
   # Publishes sctg/taqqiq-explorer:X.Y.Z and :latest for amd64 and arm64.
   docker:
@@ -260,6 +274,15 @@ jobs:
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_PAT }}
+      # The chart is meant for clusters of either kind, or mixed ones.
+      - name: Both architectures are published
+        env:
+          IMAGE: sctg/taqqiq-explorer@${{ needs.docker.outputs.image-digest }}
+        run: |
+          docker buildx imagetools inspect --raw "$IMAGE" > manifest.json
+          for arch in amd64 arm64; do
+            jq -e --arg a "$arch" 'any(.manifests[].platform; .os == "linux" and .architecture == $a)' manifest.json
+          done
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: index.docker.io/sctg/taqqiq-explorer

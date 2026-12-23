@@ -42,10 +42,17 @@ when the server was compiled.
 [doc/02-nx1-format.md](doc/02-nx1-format.md); it knows nothing of Solune. The record
 pages, on the other hand, expect Solune's tables: adapt `src/import.rs` and `src/api.rs`.
 
+## Moving the data to Dolibarr
+
+`migration/` loads the whole converted database into a separate Dolibarr, with original
+numbers and dates, and compares the result with the source. See
+[doc/08-dolibarr-migration.md](doc/08-dolibarr-migration.md).
+
 ## No company data here
 
 This repository is public. The ERP files, the converted database and its exports are
-ignored by Git, and the continuous integration refuses them. Examples in the code and
+ignored by Git, and the continuous integration refuses them in clear text. Its owner keeps
+an encrypted backup of them in `_sensitive_datas_project/`, of no use without the key. Examples in the code and
 the manual are invented: keep it that way.
 
 ## Checks
