@@ -1,0 +1,35 @@
+@import "tailwindcss";
+
+/* Palette inspired by the Salesforce Lightning look: blue brand, light grey-blue
+   page, white cards. Each kind of record has its own icon colour, so that users
+   recognise a page before reading it. No Salesforce asset or font is used. */
+@theme {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --color-brand: #0176d3;
+  --color-brand-dark: #014486;
+  --color-page: #eef2f8;
+  --color-line: #d8dde6;
+  /* Dark enough on white for the WCAG AA contrast ratio (4.5:1). */
+  --color-muted: #5c6470;
+  --color-ink: #181818;
+  /* One colour per kind of record (see COLORS in ui.tsx). */
+  --color-produit: #5a4fcf;
+  --color-composant: #b75d00;
+  --color-fournisseur: #0b827c;
+  --color-client: #3a49da;
+  --color-achat: #96451c;
+  --color-commande: #2e7d32;
+  --color-machine: #ba0517;
+}
+
+/* Base rules apply to bare elements; everything else is styled where it is used,
+   with utility classes, so that a component can be read in a single place. */
+@layer base {
+  body {
+    @apply bg-page text-ink text-[13px] leading-normal;
+  }
+  /* Keyboard users must always see where they are. */
+  :focus-visible {
+    @apply outline-2 outline-offset-1 outline-brand;
+  }
+}

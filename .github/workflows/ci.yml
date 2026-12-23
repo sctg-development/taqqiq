@@ -1,0 +1,57 @@
+# Checks run on every push and pull request. They need neither company data nor the
+# embedding model: tests use invented records only.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push makes the running check useless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Quick checks, apart so that their result does not wait for the compilation.
+  rules:
+    name: Project rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: No company data or secret in the repository
+        run: scripts/check-no-data.sh
+      - name: Comments / code >= 30 %
+        run: python3 scripts/comment-ratio.py
+      - name: Shell scripts
+        run: shellcheck scripts/*.sh
+
+  server:
+    name: Page, lints, tests, executable
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # First, because the server embeds the page. Also checks the TypeScript types.
+      - name: Web page
+        run: npm ci && npm run build
+        working-directory: web
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      # Dependencies take most of the time (inference and database engines).
+      - uses: Swatinem/rust-cache@v2
+      - name: Lints
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+      - name: The executable starts
+        run: cargo run --locked -- --help

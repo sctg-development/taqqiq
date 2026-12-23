@@ -1,0 +1,19 @@
+# Secrets
+.env
+.env.*
+
+# Company data: the ERP files, everything converted from them, and full exports.
+# The last patterns also catch copies left outside the usual directories.
+/data
+/private
+*.nx1
+*.db
+*.db-wal
+*.sql.gz
+
+# Generated files
+/target
+/web/node_modules
+/web/dist/*
+!/web/dist/.gitkeep
+.DS_Store

@@ -1,0 +1,43 @@
+# Taqqiq Explorer: read-only consultation of the retired "Solune" ERP database.
+# Pre-1.0 and release-candidate dependencies are pinned with `=`: this tool must
+# still build, unchanged, long after the ERP it replaces has been forgotten.
+[package]
+name = "taqqiq-explorer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Read-only explorer for the archived Solune ERP (NexusDB) database"
+publish = false
+
+[dependencies]
+argon2 = { version = "0.6", features = ["getrandom"] }
+clap = { version = "4", features = ["derive"] }
+# Pure-Rust crypto backend, so that no second C crypto library is pulled in.
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
+encoding_rs = "0.8"
+getrandom = "0.4"
+rcgen = "0.14"
+regex = "1"
+# "http2" is a default feature; "tls" adds certificates, and with them ALPN h2.
+rocket = { version = "=0.6.0-rc.1", features = ["json", "tls"] }
+rpassword = "7"
+rust-embed = { version = "8", features = ["mime-guess"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+# Reads the vocabulary of the embedding model; "convert" accepts its older file format,
+# and "regex" is needed by its rule on repeated spaces.
+tokenizers = { version = "1", default-features = false, features = ["convert", "normalizers", "regex", "unigram"] }
+# Runs the embedding model. In Rust, unlike the official ONNX Runtime, which would add
+# a C++ library to install next to the executable.
+tract-onnx = "=0.23.12"
+# Default features are off because they enable mimalloc, which is C code.
+turso = { version = "=0.8.4", default-features = false, features = ["pure-rust-crypto"] }
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# Dependencies are optimised even in debug builds: importing 144 000 rows
+# through an unoptimised database engine would make the tests painfully slow.
+[profile.dev.package."*"]
+opt-level = 2

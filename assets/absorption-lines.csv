@@ -1,0 +1,24 @@
+# Absorption lines used in laser gas analysers: which gas a laser diode is for.
+#
+# Sellers and buyers write "1392 nm"; users search for "water vapour". This table
+# makes the link (see src/gas.rs). To add a gas, add a line and re-run `index`.
+#
+# min_nm;max_nm;gas;words added to the searchable text
+#
+# Ranges are a few nanometres wide, as diodes are tuned around the line. The first
+# three groups are confirmed by notes found in the ERP ("pour CO", "pour CO2",
+# "Module Laser H2S"); the others are common values from the TDLAS literature.
+1566;1570;CO;monoxyde de carbone, carbon monoxide, CO
+2003;2005;CO2;dioxyde de carbone, gaz carbonique, carbon dioxide, CO2
+2038;2042;CO2;dioxyde de carbone, gaz carbonique, carbon dioxide, CO2
+1577;1583;H2S;sulfure d'hydrogène, hydrogène sulfuré, hydrogen sulfide, H2S
+1367;1370;H2O;vapeur d'eau, humidité, water vapour, moisture, H2O
+1390;1394;H2O;vapeur d'eau, humidité, water vapour, moisture, H2O
+1853;1856;H2O;vapeur d'eau, humidité, water vapour, moisture, H2O
+1876;1879;H2O;vapeur d'eau, humidité, water vapour, moisture, H2O
+1650;1655;CH4;méthane, methane, CH4
+1511;1514;NH3;ammoniac, ammonia, NH3
+1530;1534;C2H2;acétylène, acetylene, C2H2
+759;762;O2;oxygène, oxygen, O2
+2328;2335;CO;monoxyde de carbone, carbon monoxide, CO
+4820;4880;COS;oxysulfure de carbone, sulfure de carbonyle, carbonyl sulfide, COS

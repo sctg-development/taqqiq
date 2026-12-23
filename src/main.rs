@@ -1,0 +1,297 @@
+//! Taqqiq Explorer: consults the archived data of the retired "Solune" ERP.
+//!
+//! A single executable with three main uses: `import` converts the original files
+//! once, `user` manages accounts, `serve` starts the HTTPS site. A fourth one, `index`,
+//! prepares the free-text search again after its model or its gas table changed.
+
+// api: REST routes; auth: accounts and tokens; db: query helpers; gas and meaning:
+// free-text search; import: conversion to Turso; nx1 and richtext: original file
+// formats; web: embedded pages.
+mod api;
+mod auth;
+mod db;
+mod gas;
+mod import;
+mod meaning;
+mod nx1;
+mod richtext;
+mod web;
+
+use clap::{Parser, Subcommand};
+use std::{
+    error::Error,
+    net::IpAddr,
+    path::{Path, PathBuf},
+};
+
+/// Name of the converted database inside the data directory.
+const DATABASE: &str = "solune.db";
+/// Directory of the optional embedding model, inside the data directory.
+const MODEL: &str = "model";
+
+#[derive(Parser)]
+#[command(version, about = "Read-only explorer for the archived Solune ERP")]
+// The documentation comments below double as the text of `--help`.
+struct Cli {
+    /// Directory holding the converted database, accounts, keys and certificate.
+    #[arg(long, global = true, default_value = "data")]
+    data: PathBuf,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Converts the ERP's .nx1 files. The originals are never modified.
+    Import {
+        /// Directory containing the .nx1 files.
+        source: PathBuf,
+    },
+    /// Prepares the free-text search again. Stop the server first.
+    ///
+    /// `import` already does it: this is for a model installed or changed afterwards.
+    Index,
+    /// Creates an account, or changes its password.
+    User {
+        name: String,
+        /// Also shows bank details and staff records.
+        #[arg(long)]
+        admin: bool,
+    },
+    /// Starts the HTTPS server (HTTP/2 is negotiated automatically).
+    Serve {
+        #[arg(long, default_value = "127.0.0.1")]
+        address: IpAddr,
+        #[arg(long, default_value_t = 8443)]
+        port: u16,
+        /// Certificate chain in PEM format. A self-signed one is created if absent.
+        #[arg(long, requires = "key")]
+        cert: Option<PathBuf>,
+        /// Private key in PEM format.
+        #[arg(long, requires = "cert")]
+        key: Option<PathBuf>,
+    },
+}
+
+#[rocket::main]
+/// Runs the requested command. Any error is printed and gives a non-zero exit code.
+async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
+    let cli = Cli::parse();
+    std::fs::create_dir_all(&cli.data)?;
+    match cli.command {
+        Command::Import { source } => import_into(&source, &cli.data).await,
+        Command::Index => {
+            let database = cli.data.join(DATABASE);
+            if !database.exists() {
+                return Err("no data yet: run the `import` command first".into());
+            }
+            // Loaded first: a damaged model must fail before the database is touched.
+            let model = meaning::Model::load(&cli.data.join(MODEL))?;
+            let conn = db::open(&database).await?.connect()?;
+            meaning::index(&conn, model.as_ref()).await?;
+            merge_journal(&conn).await
+        }
+        Command::User { name, admin } => {
+            // The variable allows scripted set-up without showing the password in
+            // the process list, as a command-line argument would.
+            let password = match std::env::var("TAQQIQ_PASSWORD") {
+                Ok(p) => p,
+                Err(_) => rpassword::prompt_password("Password: ")?,
+            };
+            if password.chars().count() < 8 {
+                return Err("the password must have at least 8 characters".into());
+            }
+            let role = if admin { auth::ADMIN } else { "reader" };
+            auth::Auth::open(&cli.data).await?.set_user(&name, &password, role).await?;
+            println!("account \"{name}\" saved ({role})");
+            Ok(())
+        }
+        // The default address only accepts this computer: opening the ERP's data to
+        // the network must be a deliberate choice.
+        Command::Serve { address, port, cert, key } => {
+            let database = cli.data.join(DATABASE);
+            if !database.exists() {
+                return Err("no data yet: run the `import` command first".into());
+            }
+            let (cert, key) = match cert.zip(key) {
+                Some(pair) => pair,
+                None => self_signed(&cli.data, address)?,
+            };
+            let auth = auth::Auth::open(&cli.data).await?;
+            if auth.count().await? == 0 {
+                eprintln!("warning: no account exists, create one with the `user` command");
+            }
+            let data = db::open(&database).await?;
+            let index = meaning::Index::open(&data.connect()?, meaning::Model::load(&cli.data.join(MODEL))?).await?;
+            if !index.has_model() {
+                eprintln!("note: free-text search limited to words, see scripts/fetch-model.sh and the `index` command");
+            }
+            // Rocket resolves relative paths against its configuration file, not the
+            // current directory, hence the absolute paths.
+            let config = rocket::Config::figment()
+                .merge(("address", address))
+                .merge(("port", port))
+                .merge(("tls.certs", std::path::absolute(cert)?))
+                .merge(("tls.key", std::path::absolute(key)?));
+            println!("https://{address}:{port}");
+            // Rocket's error type cannot be boxed here, hence the conversion to text.
+            server(config, data, index, auth).launch().await.map_err(|e| e.to_string())?;
+            Ok(())
+        }
+    }
+}
+
+/// Assembles the web server. Separate from `main` so that tests can use it.
+///
+/// * `config`: Rocket settings, including the TLS certificate;
+/// * `data`: the converted ERP database;
+/// * `index`: free-text search, shared with the tasks that compute on it;
+/// * `auth`: accounts and signing key.
+fn server(config: rocket::figment::Figment, data: turso::Database, index: meaning::Index, auth: auth::Auth)
+    -> rocket::Rocket<rocket::Build> {
+    rocket::custom(config)
+        .manage(data)
+        .manage(std::sync::Arc::new(index))
+        .manage(auth)
+        .mount("/api", api::routes())
+        .register("/api", api::catchers())
+        .mount("/", web::routes())
+        .attach(web::security_headers())
+}
+
+/// Moves everything out of the journal, so that the main file is complete by itself
+/// and can be renamed or copied alone.
+async fn merge_journal(conn: &turso::Connection) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let mut rows = conn.query("PRAGMA wal_checkpoint(TRUNCATE)", ()).await?;
+    while rows.next().await?.is_some() {}
+    Ok(())
+}
+
+/// Imports into a temporary file that replaces the database only on success, so
+/// that a failed import never destroys a working one.
+async fn import_into(source: &Path, data: &Path) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let fresh = data.join("solune.db.importing");
+    // Turso writes changes to this side file first, like SQLite in WAL mode.
+    let journal = data.join("solune.db.importing-wal");
+    for leftover in [&fresh, &journal] {
+        if leftover.exists() {
+            std::fs::remove_file(leftover)?;
+        }
+    }
+    {
+        // The inner block closes the database before the file is renamed.
+        let database = db::open(&fresh).await?;
+        let conn = database.connect()?;
+        import::run(source, &conn).await?;
+        meaning::index(&conn, meaning::Model::load(&data.join(MODEL))?.as_ref()).await?;
+        merge_journal(&conn).await?;
+    }
+    if std::fs::metadata(&journal).is_ok_and(|m| m.len() > 0) {
+        return Err("the database journal could not be merged".into());
+    }
+    // A journal left by the previous database would corrupt the new one.
+    for stale in [journal, data.join(format!("{DATABASE}-wal"))] {
+        if stale.exists() {
+            std::fs::remove_file(stale)?;
+        }
+    }
+    std::fs::rename(fresh, data.join(DATABASE))?;
+    Ok(())
+}
+
+/// Returns the self-signed certificate of the data directory, creating it once.
+///
+/// It is kept across restarts so that browsers ask for confirmation only once.
+fn self_signed(data: &Path, address: IpAddr) -> Result<(PathBuf, PathBuf), Box<dyn Error + Send + Sync>> {
+    let (cert, key) = (data.join("cert.pem"), data.join("key.pem"));
+    if !cert.exists() || !key.exists() {
+        // Browsers ignore the common name: only these alternative names count.
+        let made = rcgen::generate_simple_self_signed(vec!["localhost".into(), address.to_string()])?;
+        // A half-written pair from an interrupted start would never match.
+        for old in [&cert, &key] {
+            if old.exists() {
+                std::fs::remove_file(old)?;
+            }
+        }
+        // The certificate is public; only the key needs restricted permissions.
+        std::fs::write(&cert, made.cert.pem())?;
+        auth::write_private(&key, made.signing_key.serialize_pem().as_bytes())?;
+        eprintln!("self-signed certificate created: browsers will show a warning");
+    }
+    Ok((cert, key))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rocket::{
+        http::{ContentType, Header, Status},
+        local::asynchronous::Client,
+        serde::json::{Value, json},
+    };
+
+    /// Starts the complete application on a tiny invented database.
+    ///
+    /// Requests go through every layer (routes, session check, masking, JSON) without
+    /// opening a network port, so tests can run anywhere.
+    ///
+    /// The directory is unique per process, so that parallel test runs do not collide.
+    async fn client() -> Client {
+        let data = std::env::temp_dir().join(format!("taqqiq-explorer-test-{}", std::process::id()));
+        std::fs::create_dir_all(&data).unwrap();
+        let erp = db::open(&data.join(DATABASE)).await.unwrap();
+        let conn = erp.connect().unwrap();
+        // Dropped first: a previous run with the same process number may have left it.
+        for sql in [
+            r#"DROP TABLE IF EXISTS "Fournisseurs""#,
+            "DROP TABLE IF EXISTS _tables",
+            // The `_text` column is added by the import to every table and used by searches.
+            r#"CREATE TABLE "Fournisseurs" ("Fournisseur" TEXT, "IBAN" TEXT, _text TEXT)"#,
+            r#"INSERT INTO "Fournisseurs" VALUES ('EXEMPLE SARL', 'FR00 0000', 'exemple sarl')"#,
+            // The raw consultation only knows the tables listed here.
+            "CREATE TABLE _tables (name TEXT, rows INTEGER, columns TEXT)",
+            r#"INSERT INTO _tables VALUES ('Fournisseurs', 1, '["Fournisseur","IBAN"]')"#,
+        ] {
+            conn.execute(sql, ()).await.unwrap();
+        }
+        // No embedding model: it is too large to be downloaded by the tests.
+        let index = meaning::Index::open(&conn, None).await.unwrap();
+        let auth = auth::Auth::open(&data).await.unwrap();
+        // `set_user` replaces an account left by a previous run.
+        auth.set_user("reader", "password-1", "reader").await.unwrap();
+        auth.set_user("boss", "password-2", auth::ADMIN).await.unwrap();
+        Client::tracked(server(rocket::Config::figment(), erp, index, auth)).await.unwrap()
+    }
+
+    /// Signs in and returns the `Authorization` header, as the page would send it.
+    /// Panics if the server refuses, which makes the calling test fail.
+    async fn sign_in(client: &Client, user: &str, password: &str) -> Header<'static> {
+        let body = json!({ "user": user, "password": password }).to_string();
+        let answer = client.post("/api/login").header(ContentType::JSON).body(body).dispatch().await;
+        assert_eq!(answer.status(), Status::Ok);
+        let token = answer.into_json::<Value>().await.unwrap()["token"].as_str().unwrap().to_owned();
+        Header::new("Authorization", format!("Bearer {token}"))
+    }
+
+    /// The two promises of the security section: nothing without a session, and bank
+    /// details for administrators only. One test, as password hashing is slow by design.
+    #[rocket::async_test]
+    async fn access_and_bank_details_are_protected() {
+        let client = client().await;
+        let url = "/api/table?name=Fournisseurs";
+        assert_eq!(client.get(url).dispatch().await.status(), Status::Unauthorized);
+        // Well-formed but signed by nobody.
+        let forged = Header::new("Authorization", "Bearer a.b.c");
+        assert_eq!(client.get(url).header(forged).dispatch().await.status(), Status::Unauthorized);
+
+        for (user, password, visible) in [("reader", "password-1", false), ("boss", "password-2", true)] {
+            let session = sign_in(&client, user, password).await;
+            let answer: Value = client.get(url).header(session.clone()).dispatch().await.into_json().await.unwrap();
+            assert_eq!(answer["rows"][0]["Fournisseur"], "EXEMPLE SARL");
+            assert_eq!(answer["rows"][0]["IBAN"] == "FR00 0000", visible, "{user}");
+            // Our own tables hold the unmasked texts: they must stay out of reach.
+            let hidden = client.get("/api/table?name=_tables").header(session).dispatch().await;
+            assert_eq!(hidden.status(), Status::NotFound);
+        }
+    }
+}
