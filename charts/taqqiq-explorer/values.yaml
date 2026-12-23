@@ -29,7 +29,7 @@ database:
   url: ""
   # Checksum of the encrypted file, updated by scripts/encrypt-database.sh. Another file
   # is refused. To be changed together with `url`.
-  sha256: "cb8b6863b9fe47fabb533d78f43827733391293468af781bf3de14c53862653c"
+  sha256: "4e56f9447a1efa024a46b69e4698bae0f1170c626d9fcd85128e54bfd04bac99"
 
 # Language model of the search by meaning (135 MB, downloaded from Hugging Face at each
 # start and checked). Without it, the search only compares words.

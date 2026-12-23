@@ -11,6 +11,7 @@
 #   dump         save the database and the documents
 #   restore [db] load the saved database, by default into a scratch one
 #   banks        write the bank details again, after a restore on another address
+#   descriptions write the labels and descriptions of the bills of materials again
 #
 # The cluster must be named: there is no default, so that the script can never
 # reach another cluster than the intended one.
@@ -46,8 +47,9 @@ upload() {
         # shellcheck disable=SC2094 # written in the pod, read here: two different files
         kube exec -i deploy/dolidock -c dolidock -- sh -c "cat > $WORK/$(basename "$file")" < "$file"
     done
-    size=$(wc -c < "$SOURCE" | tr -d ' ')
-    if [ "$(web "stat -c %s $WORK/solune.db 2>/dev/null || true")" != "$size" ]; then
+    # The size is not enough: updating a table often leaves it unchanged.
+    sum=$(shasum -a 256 < "$SOURCE" | cut -d ' ' -f 1)
+    if [ "$(web "sha256sum $WORK/solune.db 2>/dev/null | cut -d ' ' -f 1")" != "$sum" ]; then
         kube exec -i deploy/dolidock -c dolidock -- sh -c "cat > $WORK/solune.db" < "$SOURCE"
     fi
 }
@@ -143,6 +145,10 @@ case "${1:-}" in
     banks)
         upload
         web "cd $WORK && php load.php solune.db report-banks.tsv 0 banks"
+        ;;
+    descriptions)
+        upload
+        web "cd $WORK && php load.php solune.db report-descriptions.tsv 0 descriptions"
         ;;
     *)
         # Shows the header of this file, the only place where the commands are described.

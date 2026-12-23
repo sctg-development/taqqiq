@@ -85,5 +85,5 @@ After a new `import` or `index`, with the server stopped: `scripts/encrypt-datab
 then commit the encrypted file together with `values.yaml`, and publish a version. Each
 one adds 15 MB to the Git history for ever.
 
-`DATABASE_KEY` allows a key other than the one of the full backup. This is safer: the
-cluster would then hold a key that opens nothing but this database.
+The script takes `DATABASE_KEY` from `.env`. It must differ from `CRYPTOKEN`, the key of the
+full backup: the cluster then holds a key that opens nothing but this database.

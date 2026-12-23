@@ -47,6 +47,7 @@ the Dolibarr pod. There is no default cluster, so that a wrong one cannot be rea
 | `dump` | saves the database and the documents |
 | `restore [db]` | loads the saved database, by default into the scratch database `solune_restore` |
 | `banks` | writes the bank details again |
+| `descriptions` | writes the labels and descriptions of the bills of materials again, from the table `_descriptions` ([section 9](09-free-text-search.md#clearer-descriptions)). Safe on an instance in use, except that it replaces texts typed there on these bills |
 
 `all` refuses to run when the instance holds companies that do not come from Solune.
 **Do not run `load` once people work in the instance**: it rewrites stock, movements, work

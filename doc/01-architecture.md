@@ -21,6 +21,7 @@ The application answers them. It never modifies the ERP data.
 | `src/richtext.rs` | formatted notes to plain text |
 | `src/import.rs` | conversion to Turso, classification of sales |
 | `src/meaning.rs` | free-text search: embedding model, index, ranking |
+| `src/describe.rs` | optional clearer texts about products (`descriptions.tsv`) |
 | `src/gas.rs`, `assets/absorption-lines.csv` | gas deduced from a laser wavelength |
 | `src/db.rs` | query helpers, text folding for searches |
 | `src/auth.rs` | accounts, tokens |

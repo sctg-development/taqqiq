@@ -15,6 +15,8 @@ section whose heading matches the tag.
   orders and machines sold; raw consultation and CSV export of every table.
 - Free-text search by words, by meaning (optional external model) and by the gas a
   laser is made for.
+- Optional clearer labels and descriptions for products, used by pages, both searches and
+  the bills of materials in Dolibarr.
 - Executables for Linux, macOS and Windows, and a Docker image for amd64 and arm64.
 - Helm chart for disposable deployments: encrypted database loaded and accounts created
   at each start, no persistent volume.

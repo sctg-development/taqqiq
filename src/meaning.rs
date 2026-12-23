@@ -128,9 +128,14 @@ const SOURCES: [&str; 3] = [
               COALESCE("Fournisseur",''),
               COALESCE("Désignation",'') || '. ' || COALESCE("Matière",'') || '. ' || COALESCE("Spécifications",'') || '. ' || COALESCE("Texte",'')
        FROM "Composants""#,
-    r#"SELECT 'produit', "Réf. produit", "Réf. produit" || ' — ' || COALESCE("Désignation",''), '',
-              COALESCE("Désignation",'') || '. ' || COALESCE("Texte",'')
-       FROM "Produits""#,
+    // The label added after the ERP comes first when there is one, as long texts are cut.
+    // Of its description, only the first paragraph: the list of parts would make every
+    // machine resemble its components.
+    r#"SELECT 'produit', "Réf. produit", "Réf. produit" || ' — ' || COALESCE(d.label, "Désignation", ''),
+              CASE WHEN d.label IS NULL THEN '' ELSE COALESCE("Désignation",'') END,
+              COALESCE(d.label || '. ' || substr(d.description, 1, instr(d.description || char(10) || char(10), char(10) || char(10)) - 1) || ' ', '')
+              || COALESCE("Désignation",'') || '. ' || COALESCE("Texte",'')
+       FROM "Produits" LEFT JOIN _descriptions d ON d.reference = "Réf. produit""#,
     r#"SELECT 'achat', CAST(CAST(max("N° commande") AS INTEGER) AS TEXT), "Désignation",
               COALESCE("Fournisseur",'') || ' — commande ' || CAST(CAST(max("N° commande") AS INTEGER) AS TEXT),
               "Désignation" || '. ' || COALESCE(max("Texte"),'')

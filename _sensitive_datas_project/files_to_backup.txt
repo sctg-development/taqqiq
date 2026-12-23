@@ -1,3 +1,4 @@
 .env
 private/Jeudi             # original ERP files, the only complete source
 private/dolibarr          # Dolibarr database and documents produced by the migration
+private/descriptions      # clearer texts about products, and the script that builds them

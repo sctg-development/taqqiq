@@ -34,6 +34,7 @@ notes plain text.
 | `_tables` | names, columns (JSON) and sizes of the imported tables. Turso's own catalogue lower-cases names |
 | `_search` | global search: page to open, identifier, title, searchable text |
 | `_meaning` | free-text search: displayed fields, compared text, vector (section 9) |
+| `_descriptions` | labels and texts written after the ERP, from an optional file ([section 9](09-free-text-search.md#clearer-descriptions)) |
 | `_sales` | order lines with product family, machine flag, machine and serial numbers |
 
 Every imported table also has a `_text` column: its texts in lower case without accents.

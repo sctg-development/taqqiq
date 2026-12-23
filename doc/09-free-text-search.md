@@ -44,6 +44,32 @@ same size, for example for "tuyau en acier inoxydable de petit diamètre".
 Components (with the wordings used by suppliers), products, and purchase lines without a
 component reference, grouped by supplier and wording. Not orders, contacts or staff.
 
+## Clearer descriptions
+
+Product names in the ERP are often terse, or shared by dozens of machines. The optional
+file `descriptions.tsv`, in the data directory, adds a label and a longer text for each product:
+
+```
+reference<tab>label<tab>description
+000.123-00<tab>Pompe à vide 24 V<tab>Aspire l'échantillon.\n\nComposition :\n- ...
+```
+
+- Line breaks are written `\n` and backslashes `\\`. A malformed line or an unknown product
+  stops the command, with nothing changed.
+- `import` and `index` read the file again each time and store it in `_descriptions`. Edit
+  the file, not the table: without the file, the table is emptied.
+- The first paragraph should say what the product is for. Only the label and this paragraph
+  are searched, by words and by meaning: with the list of parts, every machine would look
+  like its components.
+- Pages show the texts as "Description (rédigée après coup)", since they are not original
+  data. The original name remains in the details.
+- They also name the bills of materials in Dolibarr ([section 8](08-dolibarr-migration.md)).
+
+The file for the real data is not published: it describes real products and orders. It is
+in the encrypted backup, with the script that builds it (`private/descriptions/`). The labels
+were written with a language model from the ERP's data, then checked against it by
+script; they were not reviewed one by one by a specialist.
+
 ## Limits
 
 It ranks, it does not filter: there are always results, the last ones often irrelevant.

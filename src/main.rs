@@ -10,6 +10,7 @@
 mod api;
 mod auth;
 mod db;
+mod describe;
 mod gas;
 mod import;
 mod meaning;
@@ -28,6 +29,8 @@ use std::{
 const DATABASE: &str = "solune.db";
 /// Directory of the optional embedding model, inside the data directory.
 const MODEL: &str = "model";
+/// Optional clearer texts about products, in the data directory (see [`describe`]).
+const DESCRIPTIONS: &str = "descriptions.tsv";
 
 #[derive(Parser)]
 #[command(version, about = "Read-only explorer for the archived Solune ERP")]
@@ -49,7 +52,8 @@ enum Command {
     },
     /// Prepares the free-text search again. Stop the server first.
     ///
-    /// `import` already does it: this is for a model installed or changed afterwards.
+    /// `import` already does it: this is for a language model installed afterwards, or
+    /// for a new version of the optional file `descriptions.tsv`.
     Index,
     /// Creates an account, or changes its password.
     User {
@@ -95,6 +99,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
             // Loaded first: a damaged model must fail before the database is touched.
             let model = meaning::Model::load(&cli.data.join(MODEL))?;
             let conn = db::open(&database).await?.connect()?;
+            describe::load(&conn, &cli.data.join(DESCRIPTIONS)).await?;
             meaning::index(&conn, model.as_ref()).await?;
             merge_journal(&conn).await
         }
@@ -136,6 +141,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
                 eprintln!("warning: no account exists, create one with the `user` command");
             }
             let data = db::open(&database).await?;
+            describe::prepare(&data.connect()?).await?;
             let index = meaning::Index::open(&data.connect()?, meaning::Model::load(&cli.data.join(MODEL))?).await?;
             if !index.has_model() {
                 eprintln!("note: free-text search limited to words, see scripts/fetch-model.sh and the `index` command");
@@ -238,6 +244,7 @@ async fn import_into(source: &Path, data: &Path) -> Result<(), Box<dyn Error + S
         let database = db::open(&fresh).await?;
         let conn = database.connect()?;
         import::run(source, &conn).await?;
+        describe::load(&conn, &data.join(DESCRIPTIONS)).await?;
         meaning::index(&conn, meaning::Model::load(&data.join(MODEL))?.as_ref()).await?;
         merge_journal(&conn).await?;
     }

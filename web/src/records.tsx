@@ -132,6 +132,9 @@ function Tree({ id }: { id: string }) {
   );
 }
 
+/** Heading of the texts added after the ERP: it must not pass them off as original data. */
+const ABOUT = "Description (rédigée après coup)";
+
 /**
  * Product page: tree, products containing it, sales.
  *
@@ -142,16 +145,18 @@ export function Product() {
   const id = useId();
   // The tree comes first: it is what people open a product for.
   const [tab, setTab] = useState<"tree" | "used" | "sales" | "all">("tree");
-  const state = useApi<{ record: Row; usedIn: Row[]; sales: Row[] }>(address("product", { key: id }));
+  const state = useApi<{ record: Row; about: Row | null; usedIn: Row[]; sales: Row[] }>(address("product", { key: id }));
   return (
     <Await state={state}>
-      {({ record, usedIn, sales }) => (
+      {({ record, about, usedIn, sales }) => (
         <Stack>
-          <RecordHeader kind="produit" title={id} subtitle={record["Désignation"]} facts={[
+          <RecordHeader kind="produit" title={id} subtitle={about?.label ?? record["Désignation"]} facts={[
             ["Client", <RecordLink key="c" kind="client" id={record["Client"]} />],
             ["Prix de vente", format("P.V.U.", record["P.V.U."])],
             ["Stock (archive)", format("Qte", record["Qte stock phy."])],
           ]} />
+          {/* First paragraph only: the rest lists the parts, already shown by the tree. */}
+          <Note title={ABOUT} text={String(about?.description ?? "").split("\n\n")[0]} />
           <Tabs value={tab} onChange={setTab} tabs={[
             ["tree", "Nomenclature"], ["used", `Cas d'emploi (${usedIn.length})`], ["sales", `Ventes (${sales.length})`], ["all", "Détails"],
           ]} />
@@ -160,7 +165,7 @@ export function Product() {
           {/* Direct parents only; each of them shows its own parents in turn. */}
           {tab === "used" && <Card title="Utilisé dans"><Rows rows={usedIn} columns={[linked("Réf. produit", "produit"), { name: "Désignation" }, { name: "Rep." }, { name: "Qte" }]} /></Card>}
           {tab === "sales" && <Card title="Ventes"><Rows rows={sales} columns={[...SALE_COLUMNS, linked("client", "client", "Client")]} /></Card>}
-          {tab === "all" && <><Picture kind="produit" id={id} present={record["Image"] === true} /><Details record={record} /></>}
+          {tab === "all" && <><Note title={ABOUT} text={about?.description} /><Picture kind="produit" id={id} present={record["Image"] === true} /><Details record={record} /></>}
         </Stack>
       )}
     </Await>
@@ -410,18 +415,18 @@ export function Machine() {
   // See `machineKey` for the format of the identifier.
   const [order, line] = id.split("/");
   const state = useApi<{
-    sale: Row; line: Row | null; order: Row | null; contacts: Row[]; manufacturing: Row[]; mentions: Row[]; later: Row[];
+    about: Row | null; sale: Row; line: Row | null; order: Row | null; contacts: Row[]; manufacturing: Row[]; mentions: Row[]; later: Row[];
   }>(address("machine", { order, line }));
   return (
     <Await state={state}>
-      {({ sale, line: details, order: header, contacts, manufacturing, mentions, later }) => {
+      {({ about, sale, line: details, order: header, contacts, manufacturing, mentions, later }) => {
         // The first manufacturing order is that of the machine itself; the following ones,
         // if any, are for its sub-assemblies.
         const sheet = manufacturing[0]?.["Texte fiche suiveuse"];
         const delivery = details?.["Texte BL"];
         return (
           <Stack>
-            <RecordHeader kind="machine" title={sale.numero ?? id} subtitle={sale.designation} facts={[
+            <RecordHeader kind="machine" title={sale.numero ?? id} subtitle={about?.label ?? sale.designation} facts={[
               ["Client", <RecordLink key="c" kind="client" id={sale.client} />],
               ["Commande", <RecordLink key="o" kind="commande" id={sale.commande} />],
               ["Réf. client", header?.["N° Cde client"]],
@@ -434,6 +439,7 @@ export function Machine() {
               ["N° de série cité", sale.serie],
               ["Nomenclature", sale.reference && <RecordLink key="n" kind="produit" id={sale.reference} />],
             ]} />
+            <Note title={ABOUT} text={about?.description} />
             {/* Tag number, range, software version and certificates were typed here as free
                 text: it is the closest thing to a rating plate in the ERP. */}
             <Note title="Description livrée" text={delivery} />

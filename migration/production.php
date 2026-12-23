@@ -128,6 +128,34 @@ trait Production
 	}
 
 	/**
+	 * Gives the bills of materials the clearer texts written after Solune (see doc/09).
+	 *
+	 * Separate from boms() so that improved texts can be applied to an instance already
+	 * in use: only two columns change, and no identifier does. Texts typed in Dolibarr on
+	 * these bills are replaced, as the file is the reference.
+	 *
+	 * @return int Number of bills found, 0 when the source has no such texts
+	 */
+	private function descriptions(): int
+	{
+		// Databases converted before this feature do not have the table.
+		if (!$this->solune->rows("SELECT 1 FROM sqlite_master WHERE name = '_descriptions'")) {
+			return 0;
+		}
+		$found = 0;
+		$this->db->begin();
+		foreach ($this->solune->rows('SELECT * FROM _descriptions') as $row) {
+			$where = "import_key = '".MARK."' AND ref = ".$this->target->quote('BOM-'.$row['reference']);
+			$this->target->run('UPDATE '.MAIN_DB_PREFIX.'bom_bom SET label = '.$this->target->quote($row['label'])
+				.', description = '.$this->target->quote($row['description']).' WHERE '.$where);
+			// Counted apart: MySQL reports 0 for a row that already had the right values.
+			$found += $this->db->num_rows($this->target->run('SELECT rowid FROM '.MAIN_DB_PREFIX.'bom_bom WHERE '.$where));
+		}
+		$this->db->commit();
+		return $found;
+	}
+
+	/**
 	 * Writes the work orders, without their materials (see consumption()).
 	 *
 	 * Dolibarr has planned dates only. They receive the requested dates, and the

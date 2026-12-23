@@ -18,7 +18,7 @@ It is excluded from Git. `--data <directory>` selects another location.
 
 ```sh
 taqqiq-explorer import <directory>            # replaces solune.db only on success
-taqqiq-explorer index                         # after installing or changing the model
+taqqiq-explorer index                         # after installing the model or changing descriptions.tsv
 taqqiq-explorer user <name> [--admin]         # creates an account or changes its password
 taqqiq-explorer serve --address 0.0.0.0 --port 443 --cert chain.pem --key key.pem
 ```
@@ -47,20 +47,22 @@ directory. In a cluster, provide a real certificate with `--cert` and `--key`.
 
 ## Encrypted backup of the company data
 
-`_sensitive_datas_project/` holds two encrypted files. The key is `CRYPTOKEN` in `.env`,
-which is not in the repository: its owner keeps it in a password manager. In a fresh
-clone, put `.env` back first.
+`_sensitive_datas_project/` holds two encrypted files, each with its own key. Both keys are
+in `.env`, which is not in the repository: its owner keeps it in a password manager. In a
+fresh clone, put `.env` back first.
 
-| File | Content | Used by |
-|---|---|---|
-| `_sensitive_datas.tar.xz.enc` | everything listed in `files_to_backup.txt`: ERP files, Dolibarr export, `.env` | the owner, to restore the project |
-| `solune.db.xz.enc` | the converted database only | the Helm chart, see [section 10](10-kubernetes.md) |
+| File | Key | Content | Used by |
+|---|---|---|---|
+| `_sensitive_datas.tar.xz.enc` | `CRYPTOKEN` | everything listed in `files_to_backup.txt`: ERP files, Dolibarr export, descriptions, `.env` | the owner, to restore the project |
+| `solune.db.xz.enc` | `DATABASE_KEY` | the converted database only | the Helm chart, see [section 10](10-kubernetes.md) |
 
 ```sh
 git submodule update --init
 PROJECT_ROOT=$PWD ./_sensitive_datas/store_sensitive_datas     # encrypt
 PROJECT_ROOT=$PWD ./_sensitive_datas/restore_sensitive_datas   # decrypt, in a fresh clone
 ```
+
+The backup contains both keys; the database key opens nothing but the database.
 
 Every new version stays in the Git history for ever (42 MB for the first file): encrypt
 again only when the data changed.

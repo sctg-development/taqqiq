@@ -5,7 +5,8 @@
 # whole backup.
 #
 # Usage: scripts/encrypt-database.sh [data/solune.db]
-# The key comes from DATABASE_KEY, or else from CRYPTOKEN in the .env file.
+# The key is DATABASE_KEY, from the environment or else from the .env file. Without it,
+# CRYPTOKEN is used, but then the cluster holds the key of the whole backup.
 # Then commit the encrypted file and the chart, whose checksum is updated.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -17,7 +18,7 @@ values="${VALUES:-$root/charts/taqqiq-explorer/values.yaml}"
 if [ -z "${DATABASE_KEY:-}" ] && [ -f "$root/.env" ]; then
     # shellcheck source=/dev/null
     . "$root/.env"
-    DATABASE_KEY="${CRYPTOKEN:-}"
+    DATABASE_KEY="${DATABASE_KEY:-${CRYPTOKEN:-}}"
 fi
 [ -n "${DATABASE_KEY:-}" ] || { echo "no key: set DATABASE_KEY" >&2; exit 1; }
 # Recent changes may still be in the journal, which is not copied.

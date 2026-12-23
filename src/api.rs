@@ -325,6 +325,10 @@ fn csv_cell(value: &JsonValue) -> String {
     }
 }
 
+/// Clearer text about a product, written after the ERP (see [`crate::describe`]). Kept
+/// apart from the original record, so that the page can tell them apart too.
+const DESCRIPTION: &str = "SELECT label, description FROM _descriptions WHERE reference = ?1";
+
 /// Product page: details, where it is used, sales.
 #[get("/product?<key>")]
 ///
@@ -333,6 +337,7 @@ async fn product(db: &State<Database>, user: User, key: &str) -> Answer {
     let r = Reader::new(db, &user)?;
     Ok(Json(json!({
         "record": r.one(r#"SELECT * FROM "Produits" WHERE "Réf. produit" = ?1"#, key, "Produit").await?,
+        "about": r.by(DESCRIPTION, key).await?.first(),
         "usedIn": r.by(r#"SELECT l."Réf. produit", p."Désignation", l."Rep.", l."Qte" FROM "Liens_produits" l
             LEFT JOIN "Produits" p ON p."Réf. produit" = l."Réf. produit" WHERE l."Réf. produit liée" = ?1 ORDER BY 1"#, key).await?,
         "sales": r.by("SELECT commande, ligne, client, designation, qte, livraison, machine FROM _sales \
@@ -571,6 +576,7 @@ async fn machine(db: &State<Database>, user: User, order: &str, line: &str) -> A
          WHERE client = ?1 AND livraison >= COALESCE(?2, '') AND commande <> ?3 ORDER BY livraison DESC LIMIT 300",
         vec![Value::Text(client.clone()), sale["livraison"].as_str().map_or(Value::Null, |d| Value::Text(d.into())), Value::Text(order.into())]).await?;
     Ok(Json(json!({
+        "about": r.by(DESCRIPTION, sale["reference"].as_str().unwrap_or("")).await?.first(),
         "sale": sale,
         "line": details.first(),
         "order": header.first(),

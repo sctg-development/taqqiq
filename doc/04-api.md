@@ -13,7 +13,7 @@ All addresses start with `/api`. Except `login`, all require
 | `GET tables` | | raw tables open to the user |
 | `GET table` | `name`, `q`, `filter`, `sort`, `desc`, `page` | one page of 50 rows and the total |
 | `GET table.csv` | same, without `page` | complete file for the French Excel |
-| `GET product` | `key` | record, parents, sales |
+| `GET product` | `key` | record, clearer text (`about`, null if none), parents, sales |
 | `GET product/tree` | `key` | tree as a flat list with levels and total quantities |
 | `GET component` | `key` | record, suppliers with contacts, purchases, uses, stock |
 | `GET supplier` | `key` | record, contacts, components, orders |

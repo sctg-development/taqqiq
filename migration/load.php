@@ -8,7 +8,8 @@
  * The optional limit keeps only the first and last records of each big table,
  * for a quick rehearsal. The loader can be stopped and started again: documents
  * already created are recognised by their "ref_ext", bulk tables are rewritten.
- * Naming a step runs only that one; it is meant for "banks", which needs nothing else.
+ * Naming a step runs only that one; it is meant for "banks" and "descriptions", which
+ * need nothing else.
  *
  * Documents go through Dolibarr's classes, one transaction each, so that a
  * refused document leaves nothing behind. High volumes (movements, work orders)
@@ -90,7 +91,7 @@ class Loader
 			echo $only, ' ', $this->$only(), " records\n";
 			return;
 		}
-		foreach (['warehouses', 'companies', 'contacts', 'banks', 'items', 'categories', 'pictures', 'prices', 'boms',
+		foreach (['warehouses', 'companies', 'contacts', 'banks', 'items', 'categories', 'pictures', 'prices', 'boms', 'descriptions',
 			'supplierOrders', 'supplierInvoices', 'quotes', 'orders', 'shipments', 'invoices', 'workOrders', 'lots',
 			'movements', 'stock', 'consumption', 'receipts', 'shippedLots', 'resources', 'events', 'leftOut'] as $step) {
 			$start = microtime(true);

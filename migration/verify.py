@@ -119,6 +119,8 @@ class Checks:
 
     def save(self) -> int:
         """Write the differences and return their number."""
+        # Missing on a fresh clone, where the loader may have written elsewhere.
+        OUTPUT.parent.mkdir(parents=True, exist_ok=True)
         with OUTPUT.open("w", encoding="utf-8") as file:
             file.write("check\tkey\tsolune\tdolibarr\n")
             for row in self.differences:
@@ -205,6 +207,13 @@ def check_items(db: sqlite3.Connection, checks: Checks) -> None:
     checks.same("bills of materials: links between levels", dict(Counter((row["parent"], row["child"]) for row in links if row["child"] in parents and row["child"] != row["parent"])),
                 {(row[0], row[1]): row[2] for row in dolibarr("p.ref, c.ref, COUNT(*) FROM llx_bom_bomline l JOIN llx_bom_bom b ON b.rowid = l.fk_bom JOIN llx_product p ON p.rowid = b.fk_product"
                  " JOIN llx_bom_bom k ON k.rowid = l.fk_bom_child JOIN llx_product c ON c.rowid = k.fk_product AND c.rowid = l.fk_product GROUP BY p.ref, c.ref")})
+    # Without the texts written after Solune, a bill is named after its product.
+    parents_spelt = {row["ref"] for row in rows(db, 'SELECT "Réf. produit" ref FROM Produits WHERE "Réf. produit" IN (SELECT "Réf. produit" FROM Liens_produits UNION SELECT "Réf. produit" FROM Liens_produits_composants)')}
+    written = {}
+    if rows(db, "SELECT 1 FROM sqlite_master WHERE name = '_descriptions'"):
+        written = {row["reference"]: (text(row["label"]), text(row["description"])) for row in rows(db, "SELECT * FROM _descriptions")}
+    checks.same("bills of materials: label and description", {ref: written.get(ref, (ref, "")) for ref in parents_spelt},
+                {row[0]: (text(row[1]), text(row[2])) for row in dolibarr("p.ref, b.label, b.description FROM llx_bom_bom b JOIN llx_product p ON p.rowid = b.fk_product")})
 
 
 def line_key(document: str, item, row: dict, price: str) -> tuple:
