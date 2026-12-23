@@ -1,0 +1,11 @@
+# Everything is refused, then only what the Dockerfile needs is accepted. A list of
+# exclusions could one day forget company data or the .env file.
+*
+!Cargo.toml
+!Cargo.lock
+!LICENSE
+!src
+!assets
+!web
+web/node_modules
+web/dist

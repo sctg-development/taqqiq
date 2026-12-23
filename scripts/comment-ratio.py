@@ -11,11 +11,11 @@ import sys
 THRESHOLD = 0.30
 # Markers of whole-line comments and of comment blocks, by file extension.
 STYLES = {
-    ".rs": ("//", None), ".toml": ("#", None), ".py": ("#", '"""'), ".sh": ("#", None),
+    ".rs": ("//", None), ".toml": ("#", None), ".py": ("#", '"""'), ".sh": ("#", None), ".yml": ("#", None),
     ".ts": ("//", "*/"), ".tsx": ("//", "*/"), ".css": (None, "*/"),
 }
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-FILES = ["Cargo.toml", "web/vite.config.ts", *(str(p.relative_to(ROOT)) for d in ("src", "web/src", "scripts", "migration")
+FILES = ["Cargo.toml", "web/vite.config.ts", *(str(p.relative_to(ROOT)) for d in ("src", "web/src", "scripts", "migration", ".github", ".github/workflows")
          for p in sorted((ROOT / d).glob("*")) if p.suffix in STYLES)]
 
 

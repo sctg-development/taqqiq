@@ -36,3 +36,23 @@ or from Let's Encrypt. HTTP/2 is negotiated automatically over TLS.
 
 The import stops at the first table it cannot read completely, and leaves the existing
 database untouched. This is deliberate: a partial archive could go unnoticed for years.
+
+## Docker
+
+`sctg/taqqiq-explorer` holds the executable only. Everything else is in the `/data`
+volume: converted database, accounts, certificate, and the optional model in
+`/data/model`. The program runs as user 10001, which must be able to write to a mounted
+directory. In a cluster, provide a real certificate with `--cert` and `--key`.
+
+## Publishing a version
+
+1. Change `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and add a
+   section to `CHANGELOG.md`: it becomes the release notes.
+2. Optional rehearsal, which publishes nothing: `gh workflow run release.yml`.
+3. `git tag v1.2.3 && git push origin v1.2.3`.
+
+The workflow refuses a tag that does not match, builds and tests five executables, then
+publishes the GitHub release and the Docker image. It uses the organisation's secrets
+`DOCKER_USERNAME` and `DOCKER_PAT`. Rust is pinned in both `release.yml` and `Dockerfile`:
+change them together. To check a download:
+`gh attestation verify <file> -R sctg-development/taqqiq`.

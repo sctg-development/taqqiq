@@ -1,0 +1,9 @@
+# actionlint configuration.
+# The Ubuntu 26.04 LTS hosted runners exist (see actions/runner-images
+# README) but older actionlint releases do not know their labels yet;
+# declaring them here silences the false "unknown label" error without
+# disabling the check for every other label.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04
+    - ubuntu-26.04-arm

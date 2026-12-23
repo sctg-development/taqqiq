@@ -1,0 +1,269 @@
+# Builds, tests and packages the executables, then publishes the GitHub release and the
+# Docker image.
+#
+# * Pushing a tag vX.Y.Z publishes. The tag must match Cargo.toml and CHANGELOG.md.
+# * Running it by hand is a rehearsal: everything is built and tested, nothing is
+#   published. The archives can be downloaded from the page of the run.
+#
+# Same supply-chain rules as our other projects: actions pinned to a commit (Dependabot
+# updates them), read-only token unless a job needs more, and a build-provenance
+# attestation on everything published (`gh attestation verify`).
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never cancelled: a release must not end up half-published.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Same version as the Dockerfile.
+  RUST_VERSION: "1.100.1"
+
+jobs:
+  # Takes seconds: a wrong tag must not be discovered after an hour of compilation.
+  check:
+    name: Version and rules
+    runs-on: ubuntu-26.04
+    # Used in the names of the archives.
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # Nothing here pushes to the repository, so the token is not left on the disk.
+        # The same goes for every checkout below.
+        with:
+          persist-credentials: false
+      - name: No company data or secret in the repository
+        # Also done by the other workflow, but a tag can point to any commit.
+        run: scripts/check-no-data.sh
+      - name: Version
+        id: version
+        # A rehearsal is named after its commit, so as not to pass for a release.
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            scripts/check-release.sh "$GITHUB_REF_NAME"
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="dev-${GITHUB_SHA::7}"
+          fi
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+
+  # Built once for all systems: the page does not depend on them.
+  # Compiling the server requires it, as the page is embedded.
+  web:
+    name: Web page
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      # `npm ci` installs exactly what the lock file says. The build also checks types.
+      - run: npm ci && npm run build
+        working-directory: web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-dist
+          path: web/dist
+          if-no-files-found: error
+          # Only passed to the next jobs.
+          retention-days: 1
+
+  # Each system compiles its own executable, which allows running it before publishing.
+  build:
+    name: ${{ matrix.target }}
+    needs: [check, web]
+    runs-on: ${{ matrix.runner }}
+    # The inference and database engines are long to compile, especially on Intel Macs.
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      id-token: write # certificate of the attestation
+      attestations: write
+    strategy:
+      # The result on the other systems remains useful when one fails.
+      fail-fast: false
+      matrix:
+        include:
+          # Not the latest Ubuntu: an executable needs at least the C library of the
+          # system that built it, so an older one runs on more distributions.
+          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-24.04 }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm }
+          - { target: x86_64-apple-darwin, runner: macos-15-intel }
+          - { target: aarch64-apple-darwin, runner: macos-latest }
+          - { target: x86_64-pc-windows-msvc, runner: windows-latest }
+    # Git Bash on Windows, so that the same scripts serve everywhere.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Where the server expects the page to embed.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: web/dist
+      # rustup is part of every runner image. No cache: a release is built from scratch.
+      - name: Build
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          cargo "+$RUST_VERSION" build --release --locked
+      # In release mode, as optimisations can reveal errors that debug builds hide.
+      - name: Tests
+        run: cargo "+$RUST_VERSION" test --release --locked
+      # Passing values through the environment avoids injecting them in the script.
+      # Also writes the checksum used by the release job.
+      - name: Package
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          exe=target/release/taqqiq-explorer
+          case "$TARGET" in *windows*) exe="$exe.exe" ;; esac
+          scripts/package.sh "$exe" "$VERSION" "$TARGET" dist
+      # From the archive, to test exactly what will be downloaded.
+      - name: Smoke test of the archive
+        run: |
+          mkdir extracted
+          case "$RUNNER_OS" in
+            Windows) 7z x -bd -oextracted dist/*.zip > /dev/null ;;
+            *) tar -xJf dist/*.tar.xz -C extracted ;;
+          esac
+          scripts/smoke-test.sh "$(find extracted -name 'taqqiq-explorer*' -type f)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+          # The archives are already compressed.
+          compression-level: 0
+      # Signed proof that this workflow built this file from this commit.
+      - name: Attest the archive
+        if: github.ref_type == 'tag'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.xz
+            dist/*.zip
+
+  # Rehearsal of the Docker image, without publishing it.
+  docker-rehearsal:
+    name: Docker image (not published)
+    needs: check
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # On one architecture only: the ARM executable is already tested above.
+      - run: docker build -t taqqiq-explorer:rehearsal .
+      # The same checks as the archives. The empty database is created in the volume
+      # first, by the image's own user, which also checks that this user can write.
+      - name: Smoke test
+        run: |
+          docker volume create smoke
+          docker run --rm --entrypoint sh -v smoke:/data taqqiq-explorer:rehearsal -c ': > /data/solune.db'
+          scripts/smoke-test.sh scripts/docker-as-exe.sh
+
+  # Only once all five executables are built and tested.
+  release:
+    name: GitHub release
+    needs: [check, build]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write # creates the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        # One artifact per system, gathered in a single directory.
+        with:
+          pattern: archive-*
+          path: dist
+          merge-multiple: true
+      # Checked again, so that a file damaged in transit is never published.
+      - name: Checksums
+        working-directory: dist
+        run: cat ./*.sha256 > SHA256SUMS && sha256sum -c SHA256SUMS
+      # The `gh` command of the runner avoids one more third-party action.
+      # `--verify-tag` refuses to create a missing tag silently.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          # The release page shows the changelog, so that it is only written once.
+          # Section of this version in the changelog, up to the next heading or link.
+          awk -v h="## [$VERSION]" 'index($0, h) == 1 { on = 1; next } on && /^(## )?\[/ { exit } on' \
+            CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --verify-tag --title "Taqqiq Explorer $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" dist/*.tar.xz dist/*.zip dist/SHA256SUMS
+
+  # Publishes sctg/taqqiq-explorer:X.Y.Z and :latest for amd64 and arm64.
+  docker:
+    name: Docker image
+    # After the executables: a version that fails its tests must not reach Docker Hub.
+    needs: [check, build]
+    if: github.ref_type == 'tag'
+    # The called workflow has an optional job, unused here, whose permissions must be
+    # granted all the same.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: sctg-development/build-multi-arch-docker-action/.github/workflows/build.yml@23672aaf1d55a3e02da758eeac1cdd0a59f65da8 # v2
+    with:
+      image: sctg/taqqiq-explorer
+      # Unique, so that two simultaneous runs do not mix their images.
+      artifact-prefix: docker-${{ github.run_id }}
+      # `latest` always follows the last tag pushed.
+      tags: |
+        type=semver,pattern={{version}}
+        type=raw,value=latest
+      # The build needs a few gigabytes only, and cleaning takes several minutes.
+      cleanup: false
+    # Secrets of the organisation; the password is an access token.
+    secrets:
+      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+      DOCKER_PASSWORD: ${{ secrets.DOCKER_PAT }}
+
+  # Apart, because the called workflow does not attest images.
+  docker-attest:
+    name: Attest the Docker image
+    # Needs the digest that Docker Hub gave to the published image.
+    needs: docker
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      # Lets GitHub link the attestation to Docker Hub.
+      artifact-metadata: write
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PAT }}
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: index.docker.io/sctg/taqqiq-explorer
+          # Digest of the multi-platform image: covers both architectures and tags.
+          subject-digest: ${{ needs.docker.outputs.image-digest }}
+          # Stored beside the image, where verification tools look for it.
+          push-to-registry: true

@@ -8,6 +8,7 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Checks only read the sources.
 permissions:
   contents: read
 
@@ -22,11 +23,12 @@ jobs:
     name: Project rules
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: No company data or secret in the repository
         run: scripts/check-no-data.sh
       - name: Comments / code >= 30 %
         run: python3 scripts/comment-ratio.py
+      # Part of the runner image, like Python above.
       - name: Shell scripts
         run: shellcheck scripts/*.sh
 
@@ -34,24 +36,30 @@ jobs:
     name: Page, lints, tests, executable
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
+      # Same major version as the Dockerfile.
       # First, because the server embeds the page. Also checks the TypeScript types.
       - name: Web page
         run: npm ci && npm run build
         working-directory: web
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          # Not part of the minimal installation of this action.
           components: clippy
       # Dependencies take most of the time (inference and database engines).
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # Warnings are errors here, so that they do not accumulate.
       - name: Lints
         run: cargo clippy --locked --all-targets -- -D warnings
+      # `--locked` refuses a Cargo.lock that does not match Cargo.toml.
       - name: Tests
         run: cargo test --locked
-      - name: The executable starts
-        run: cargo run --locked -- --help
+      # A debug executable reads the page from the disk; the release workflow checks
+      # the embedded one.
+      - name: The executable starts and answers
+        run: cargo build --locked && scripts/smoke-test.sh target/debug/taqqiq-explorer

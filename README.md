@@ -6,7 +6,22 @@ Read-only web application to consult the data of a retired ERP (GPAO)
 whose NexusDB database was exported as `.nx1` files. It needs neither NexusDB nor
 the original program.
 
-## Quick start
+## Install
+
+Executables for Linux, macOS and Windows are attached to each
+[release](https://github.com/sctg-development/taqqiq/releases). They are not signed by
+Apple or Microsoft: on macOS, run `xattr -d com.apple.quarantine taqqiq-explorer` once.
+
+With Docker, the `.nx1` files being in `./erp`:
+
+```sh
+T="docker run --rm -it -v taqqiq:/data -p 8443:8443"
+$T -v "$PWD/erp:/erp:ro" sctg/taqqiq-explorer import /erp   # convert the ERP files (once)
+$T sctg/taqqiq-explorer user yourname --admin               # create an account
+$T sctg/taqqiq-explorer                                     # open https://localhost:8443
+```
+
+## Build from source
 
 ```sh
 (cd web && npm ci && npm run build)          # 1. web page, embedded in the executable

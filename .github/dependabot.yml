@@ -1,0 +1,21 @@
+# Keeps the pinned actions, base images and backup toolkit up to date. Rust and npm
+# packages are left out on purpose: this tool must stay stable, and their versions are
+# changed deliberately (see Cargo.toml).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }
+    commit-message: { prefix: ci }
+  # Security fixes of the three base images of the Dockerfile.
+  - package-ecosystem: docker
+    directory: /
+    schedule: { interval: weekly }
+    commit-message: { prefix: docker }
+  # The _sensitive_datas toolkit.
+  - package-ecosystem: gitsubmodule
+    directory: /
+    schedule: { interval: weekly }
+    commit-message: { prefix: chore }

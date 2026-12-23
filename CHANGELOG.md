@@ -1,0 +1,20 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions
+follow [Semantic Versioning](https://semver.org/). The release workflow publishes the
+section whose heading matches the tag.
+
+## [0.1.0] - 2026-12-23
+
+### Added
+
+- Decoder for NexusDB `.nx1` files (`NX!1` and `NX!2`), without NexusDB.
+- Conversion of the retired Solune ERP to an embedded Turso database.
+- HTTPS server (HTTP/2) with accounts, JWT sessions and masked bank details.
+- Pages for products and their trees, components, suppliers, purchases, customers,
+  orders and machines sold; raw consultation and CSV export of every table.
+- Free-text search by words, by meaning (optional external model) and by the gas a
+  laser is made for.
+- Executables for Linux, macOS and Windows, and a multi-platform Docker image.
+
+[0.1.0]: https://github.com/sctg-development/taqqiq/releases/tag/v0.1.0
