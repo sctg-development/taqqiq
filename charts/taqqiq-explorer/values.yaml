@@ -63,13 +63,13 @@ ingress:
     # cert-manager ClusterIssuer that provides the public certificate.
     certIssuer: ""
 
-# About 650 MB for the server with its model, and 240 MB of files in memory.
+# Measured: 480 MB with the language model, of which 225 MB are the files in memory.
 resources:
   requests:
     cpu: 100m
-    memory: 1Gi
+    memory: 640Mi
   limits:
-    memory: 1536Mi
+    memory: 1Gi
 
 nodeSelector: {}
 tolerations: []

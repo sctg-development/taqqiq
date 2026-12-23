@@ -11,8 +11,8 @@ set -eu
 target="${1:-data}/model"
 base=https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78
 mkdir -p "$target"
-curl -fL "$base/onnx/model_int8.onnx" -o "$target/model.onnx.part"
-curl -fL "$base/tokenizer.json" -o "$target/tokenizer.json.part"
+curl -fsSL "$base/onnx/model_int8.onnx" -o "$target/model.onnx.part"
+curl -fsSL "$base/tokenizer.json" -o "$target/tokenizer.json.part"
 
 # Checked before the final names are given, so that a damaged or tampered file is
 # never loaded.
@@ -25,4 +25,4 @@ SUMS
 )
 mv "$target/model.onnx.part" "$target/model.onnx"
 mv "$target/tokenizer.json.part" "$target/tokenizer.json"
-echo "Model installed. Now run: taqqiq-explorer index"
+echo "Model installed. A database never indexed also needs: taqqiq-explorer index"
