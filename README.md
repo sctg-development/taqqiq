@@ -21,6 +21,17 @@ $T sctg/taqqiq-explorer user yourname --admin               # create an account
 $T sctg/taqqiq-explorer                                     # open https://localhost:8443
 ```
 
+## Use with Claude
+
+The same server answers AI assistants at `/mcp` (Model Context Protocol), with an account
+given as `Authorization: Bearer user|password`. See [doc/11-mcp.md](doc/11-mcp.md), and
+prefer a reader account.
+
+```sh
+claude mcp add --transport http taqqiq https://host:8443/mcp \
+  --header "Authorization: Bearer reader|password"
+```
+
 ## Build from source
 
 ```sh

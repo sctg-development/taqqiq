@@ -26,6 +26,7 @@ The application answers them. It never modifies the ERP data.
 | `src/db.rs` | query helpers, text folding for searches |
 | `src/auth.rs` | accounts, tokens |
 | `src/api.rs` | REST routes, masking |
+| `src/mcp.rs` | the same data for AI assistants, [section 11](11-mcp.md) |
 | `src/web.rs` | embedded page, security headers |
 | `web/` | React application |
 

@@ -37,7 +37,8 @@ same size, for example for "tuyau en acier inoxydable de petit diamètre".
 - Another model must expect the `query: ` and `passage: ` prefixes and average its token
   vectors (the E5 family). At start-up one text is computed again: the server refuses a
   model different from the one used by `index`.
-- Nothing is sent outside: searches are computed on the server.
+- Nothing is sent outside: searches are computed on the server. Results given to an AI
+  assistant ([section 11](11-mcp.md)) do leave it.
 
 ## What is indexed
 

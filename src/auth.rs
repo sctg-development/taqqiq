@@ -43,6 +43,13 @@ pub struct User {
 }
 
 impl User {
+    /// Builds the identity of a caller whose password was checked by other means than
+    /// a token, so that the same routes can serve it. `sub` is the login name.
+    pub fn verified(sub: String, role: String) -> Self {
+        // The expiry is only read when decoding a token, which never happens here.
+        Self { sub, role, exp: 0 }
+    }
+
     /// Whether bank details and staff records may be shown.
     pub fn is_admin(&self) -> bool {
         self.role == ADMIN
@@ -101,19 +108,27 @@ impl Auth {
         Ok(rows.next().await?.and_then(|r| r.get_value(0).ok()?.as_integer().copied()).unwrap_or(0))
     }
 
-    /// Checks a password and issues a token. `None` means "wrong name or
-    /// password", without saying which.
-    pub async fn login(&self, name: &str, password: String) -> Result<Option<String>> {
+    /// Returns the password hash and role of an account, `None` if it does not exist.
+    ///
+    /// The hash changes whenever the password does, so long-lived sessions compare it
+    /// to notice that they must end.
+    pub async fn account(&self, name: &str) -> Result<Option<(String, String)>> {
         let mut rows =
             self.accounts.connect()?.query("SELECT hash, role FROM users WHERE name = ?1", [name]).await?;
-        let found = match rows.next().await? {
+        Ok(match rows.next().await? {
             Some(r) => match (r.get_value(0)?, r.get_value(1)?) {
                 (Value::Text(hash), Value::Text(role)) => Some((hash, role)),
                 _ => None,
             },
             None => None,
-        };
-        let (hash, role) = found.map_or((None, String::new()), |(h, r)| (Some(h), r));
+        })
+    }
+
+    /// Checks a password. Returns the account's hash and role, or `None` for "wrong
+    /// name or password", without saying which.
+    pub async fn check(&self, name: &str, password: String) -> Result<Option<(String, String)>> {
+        let found = self.account(name).await?;
+        let hash = found.as_ref().map(|(hash, _)| hash.clone());
         // Hashing is deliberately slow (tens of ms): keep it off the async threads.
         let valid = rocket::tokio::task::spawn_blocking(move || match hash {
             Some(h) => PasswordHash::new(&h)
@@ -125,9 +140,14 @@ impl Auth {
                 false
             }
         }).await?;
-        if !valid {
+        Ok(found.filter(|_| valid))
+    }
+
+    /// Checks a password and issues a token. `None` means the password was refused.
+    pub async fn login(&self, name: &str, password: String) -> Result<Option<String>> {
+        let Some((_, role)) = self.check(name, password).await? else {
             return Ok(None);
-        }
+        };
         let exp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() + SESSION_SECONDS;
         let user = User { sub: name.to_owned(), role, exp };
         Ok(Some(encode(&Header::default(), &user, &self.encoding)?))

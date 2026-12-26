@@ -5,7 +5,7 @@
 //! prepares the free-text search again after its model or its gas table changed.
 
 // api: REST routes; auth: accounts and tokens; db: query helpers; gas and meaning:
-// free-text search; import: conversion to Turso; nx1 and richtext: original file
+// free-text search; import: conversion to Turso; mcp: the same data for AI assistants; nx1 and richtext: original file
 // formats; web: embedded pages.
 mod api;
 mod auth;
@@ -13,6 +13,7 @@ mod db;
 mod describe;
 mod gas;
 mod import;
+mod mcp;
 mod meaning;
 mod nx1;
 mod richtext;
@@ -214,8 +215,10 @@ fn server(config: rocket::figment::Figment, data: turso::Database, index: meanin
         .manage(data)
         .manage(std::sync::Arc::new(index))
         .manage(auth)
+        .manage(mcp::Sessions::default())
         .mount("/api", api::routes())
         .register("/api", api::catchers())
+        .mount("/mcp", mcp::routes())
         .mount("/", web::routes())
         .attach(web::security_headers())
 }
@@ -297,9 +300,9 @@ mod tests {
     /// Requests go through every layer (routes, session check, masking, JSON) without
     /// opening a network port, so tests can run anywhere.
     ///
-    /// The directory is unique per process, so that parallel test runs do not collide.
-    async fn client() -> Client {
-        let data = std::env::temp_dir().join(format!("taqqiq-explorer-test-{}", std::process::id()));
+    /// The directory is unique per `name` and process, so that parallel tests do not collide.
+    async fn client(name: &str) -> Client {
+        let data = std::env::temp_dir().join(format!("taqqiq-explorer-test-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&data).unwrap();
         let erp = db::open(&data.join(DATABASE)).await.unwrap();
         let conn = erp.connect().unwrap();
@@ -313,6 +316,24 @@ mod tests {
             // The raw consultation only knows the tables listed here.
             "CREATE TABLE _tables (name TEXT, rows INTEGER, columns TEXT)",
             r#"INSERT INTO _tables VALUES ('Fournisseurs', 1, '["Fournisseur","IBAN"]')"#,
+            // A component used twice in a sub-product, itself used three times in a
+            // machine, and one contact: enough for the tools written for assistants.
+            r#"DROP TABLE IF EXISTS "Produits""#,
+            r#"DROP TABLE IF EXISTS "Liens_produits""#,
+            r#"DROP TABLE IF EXISTS "Liens_produits_composants""#,
+            r#"DROP TABLE IF EXISTS "Contacts_fournisseurs""#,
+            r#"DROP TABLE IF EXISTS "Contacts_clients""#,
+            r#"DROP TABLE IF EXISTS "Clients""#,
+            r#"CREATE TABLE "Produits" ("Réf. produit" TEXT, "Désignation" TEXT)"#,
+            r#"INSERT INTO "Produits" VALUES ('SUB', 'Sous-ensemble'), ('TOP', 'Machine')"#,
+            r#"CREATE TABLE "Liens_produits" ("Réf. produit" TEXT, "Réf. produit liée" TEXT, "Qte" REAL)"#,
+            r#"INSERT INTO "Liens_produits" VALUES ('TOP', 'SUB', 3)"#,
+            r#"CREATE TABLE "Liens_produits_composants" ("Réf. produit" TEXT, "Réf. composant" TEXT, "Qte C/P" REAL)"#,
+            r#"INSERT INTO "Liens_produits_composants" VALUES ('SUB', 'VIS', 2)"#,
+            r#"CREATE TABLE "Contacts_fournisseurs" ("Fournisseur" TEXT, "Nom" TEXT, _text TEXT)"#,
+            r#"INSERT INTO "Contacts_fournisseurs" VALUES ('EXEMPLE SARL', 'Dupont', 'exemple sarl dupont')"#,
+            r#"CREATE TABLE "Contacts_clients" ("Client" TEXT, "Nom" TEXT, _text TEXT)"#,
+            r#"CREATE TABLE "Clients" ("Client" TEXT, _text TEXT)"#,
         ] {
             conn.execute(sql, ()).await.unwrap();
         }
@@ -325,6 +346,7 @@ mod tests {
         Client::tracked(server(rocket::Config::figment(), erp, index, auth)).await.unwrap()
     }
 
+    // Used by the web tests only: the MCP ones send the password itself.
     /// Signs in and returns the `Authorization` header, as the page would send it.
     /// Panics if the server refuses, which makes the calling test fail.
     async fn sign_in(client: &Client, user: &str, password: &str) -> Header<'static> {
@@ -354,7 +376,7 @@ mod tests {
     /// details for administrators only. One test, as password hashing is slow by design.
     #[rocket::async_test]
     async fn access_and_bank_details_are_protected() {
-        let client = client().await;
+        let client = client("web").await;
         let url = "/api/table?name=Fournisseurs";
         assert_eq!(client.get(url).dispatch().await.status(), Status::Unauthorized);
         // Well-formed but signed by nobody.
@@ -370,5 +392,73 @@ mod tests {
             let hidden = client.get("/api/table?name=_tables").header(session).dispatch().await;
             assert_eq!(hidden.status(), Status::NotFound);
         }
+    }
+
+    /// The MCP transport: no session without the password, a session bound to it, and
+    /// the same masking as the page. One test, as password hashing is slow by design.
+    #[rocket::async_test]
+    async fn assistants_need_a_session_and_keep_their_role() {
+        let client = client("mcp").await;
+        // Unlike the web page, an assistant sends its name and password every time.
+        let bearer = |credential: &str| Header::new("Authorization", format!("Bearer {credential}"));
+        let start = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": { "protocolVersion": "2025-06-18" } }).to_string();
+        // In order: wrong password, unknown account, no separator.
+        for bad in ["reader|wrong-password", "nobody|password-1", "reader"] {
+            let answer = client.post("/mcp").header(bearer(bad)).body(&start).dispatch().await;
+            assert_eq!(answer.status(), Status::Unauthorized, "{bad}");
+        }
+        // A web page of another site, even knowing a password, is refused.
+        let foreign = client.post("/mcp").header(bearer("reader|password-1"))
+            .header(Header::new("Origin", "https://elsewhere.example")).body(&start).dispatch().await;
+        assert_eq!(foreign.status(), Status::Forbidden);
+
+        // The version asked by the client is one of ours: it is the one agreed.
+        let answer = client.post("/mcp").header(bearer("reader|password-1")).body(&start).dispatch().await;
+        assert_eq!(answer.status(), Status::Ok);
+        let session = answer.headers().get_one("Mcp-Session-Id").unwrap().to_owned();
+        // Kept as a factory: a header is consumed by the request that sends it.
+        let session = || Header::new("Mcp-Session-Id", session.clone());
+        assert_eq!(answer.into_json::<Value>().await.unwrap()["result"]["protocolVersion"], "2025-06-18");
+
+        // Calls a tool in the reader's session and returns the data it answered.
+        let ask = async |name: &str, arguments: Value| -> Value {
+            let body = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": { "name": name, "arguments": arguments } }).to_string();
+            let answer = client.post("/mcp").header(bearer("reader|password-1")).header(session()).body(body).dispatch().await;
+            let answer: Value = answer.into_json().await.unwrap();
+            assert_eq!(answer["result"]["isError"], false, "{answer}");
+            rocket::serde::json::from_str(answer["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+        };
+        // The screw is in the sub-product, which is in the machine.
+        let used = ask("where_used", json!({ "reference": "VIS" })).await;
+        assert_eq!(used["usedIn"][0]["product"], "SUB");
+        assert_eq!(used["usedIn"][0]["final"], false);
+        // Found through the sub-product, and marked as a final product.
+        assert_eq!(used["usedIn"][1]["product"], "TOP");
+        // Two per sub-product, three sub-products per machine.
+        assert_eq!(used["usedIn"][1]["quantity"], 6.0);
+        assert_eq!(used["usedIn"][1]["final"], true);
+        // A person leads to their company.
+        let contact = ask("find_contact", json!({ "query": "dupont" })).await;
+        assert_eq!(contact["supplierContacts"][0]["Fournisseur"], "EXEMPLE SARL");
+        // Masking applies through the tools as through the REST routes.
+        let raw = ask("query_table", json!({ "name": "Fournisseurs" })).await;
+        assert_eq!(raw["rows"][0]["IBAN"], "•••••");
+
+        // The session is useless with another account, or without a password.
+        let ping = json!({ "jsonrpc": "2.0", "id": 3, "method": "ping" }).to_string();
+        // Another valid account must not take over the session.
+        // Its own password is right: only the binding to the session refuses it.
+        let stolen = client.post("/mcp").header(bearer("boss|password-2")).header(session()).body(&ping).dispatch().await;
+        assert_eq!(stolen.status(), Status::Unauthorized);
+        let anonymous = client.post("/mcp").header(session()).body(&ping).dispatch().await;
+        assert_eq!(anonymous.status(), Status::Unauthorized);
+
+        // A closed session is unknown afterwards, which tells a client to open another.
+        let closed = client.delete("/mcp").header(bearer("reader|password-1")).header(session()).dispatch().await;
+        assert_eq!(closed.status(), Status::NoContent);
+        let gone = client.post("/mcp").header(bearer("reader|password-1")).header(session()).body(&ping).dispatch().await;
+        assert_eq!(gone.status(), Status::NotFound);
     }
 }

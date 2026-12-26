@@ -3,7 +3,7 @@
 # still build, unchanged, long after the ERP it replaces has been forgotten.
 [package]
 name = "taqqiq-explorer"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 description = "Read-only explorer for the archived Solune ERP (NexusDB) database"
@@ -24,6 +24,9 @@ rpassword = "7"
 rust-embed = { version = "8", features = ["mime-guess"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+# Remembers the credential of an MCP session without keeping the password in memory.
+# Already part of the build, through the token library.
+sha2 = "0.11"
 # Reads the vocabulary of the embedding model; "convert" accepts its older file format,
 # and "regex" is needed by its rule on repeated spaces.
 tokenizers = { version = "1", default-features = false, features = ["convert", "normalizers", "regex", "unigram"] }

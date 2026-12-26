@@ -1,5 +1,8 @@
 # 4. REST API
 
+AI assistants use `/mcp` instead, described in [section 11](11-mcp.md): its tools call the
+functions of these routes.
+
 All addresses start with `/api`. Except `login`, all require
 `Authorization: Bearer <token>`. Errors are `{"error": "message in French"}`.
 

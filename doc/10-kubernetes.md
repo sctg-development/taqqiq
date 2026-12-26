@@ -34,7 +34,7 @@ spec:
   destination: { server: https://kubernetes.default.svc, namespace: taqqiq }
   source:
     repoURL: https://github.com/sctg-development/taqqiq.git
-    targetRevision: v0.1.0
+    targetRevision: v0.2.0
     path: charts/taqqiq-explorer
     helm:
       valuesObject:
@@ -91,7 +91,7 @@ the inside, so that no port nor address of the cluster is exposed. Leave `ingres
    ```yaml
    dependencies:
      - name: taqqiq-explorer
-       version: 0.1.0
+       version: 0.2.0
        repository: https://charts.example.org/    # any repository holding the package
    ```
 

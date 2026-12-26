@@ -13,6 +13,8 @@ The database holds bank details, staff records and business data.
 | SQL injection | bound values; identifiers checked against the catalogue |
 | Script injection | React escaping and a content security policy |
 | Request forgery | token in a header, not in a cookie |
+| Password sent at each assistant request (`/mcp`) | HTTPS only; bound to a session; foreign `Origin` refused |
+| Data leaving through an assistant | nothing is sent unless one is connected: give it a reader account, [section 11](11-mcp.md) |
 | Published encrypted backups | AES-256, key derived by PBKDF2; anyone can copy them for ever, so the key must stay long, random and secret |
 | Formulas in CSV files | dangerous first characters are neutralised |
 

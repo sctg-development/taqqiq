@@ -35,7 +35,7 @@ const MASK: &str = "•••••";
 
 /// API failure, sent as `{"error": "..."}` in French as users read it.
 #[derive(Debug)]
-pub struct ApiError(Status, String);
+pub struct ApiError(Status, pub(crate) String);
 
 impl<'r> Responder<'r, 'static> for ApiError {
     fn respond_to(self, request: &'r Request<'_>) -> rocket::response::Result<'static> {
@@ -51,7 +51,7 @@ impl From<turso::Error> for ApiError {
     }
 }
 
-type Answer = Result<Json<JsonValue>, ApiError>;
+pub(crate) type Answer = Result<Json<JsonValue>, ApiError>;
 
 /// Builds the "not found" error for `what`, a French noun. Also used for records the
 /// user may not see: a different answer would reveal their existence.
@@ -60,7 +60,7 @@ fn missing(what: &str) -> ApiError {
 }
 
 /// Database access on behalf of a user: masks what that user may not see.
-struct Reader {
+pub(crate) struct Reader {
     conn: Connection,
     admin: bool,
 }
@@ -68,13 +68,13 @@ struct Reader {
 impl Reader {
     /// Opens a connection for this request. Connections are cheap: the database is a
     /// local file already open.
-    fn new(db: &Database, user: &User) -> Result<Self, ApiError> {
+    pub(crate) fn new(db: &Database, user: &User) -> Result<Self, ApiError> {
         Ok(Self { conn: db.connect()?, admin: user.is_admin() })
     }
 
     /// Runs a query. Masking happens here, by column name, so that no route can
     /// forget it.
-    async fn rows(&self, sql: &str, params: Vec<Value>) -> Result<Vec<Row>, ApiError> {
+    pub(crate) async fn rows(&self, sql: &str, params: Vec<Value>) -> Result<Vec<Row>, ApiError> {
         let mut rows = db::rows(&self.conn, sql, params).await?;
         for row in &mut rows {
             row.remove(TEXT_COLUMN);
@@ -90,7 +90,7 @@ impl Reader {
     }
 
     /// Runs a query whose only parameter is a record identifier.
-    async fn by(&self, sql: &str, key: &str) -> Result<Vec<Row>, ApiError> {
+    pub(crate) async fn by(&self, sql: &str, key: &str) -> Result<Vec<Row>, ApiError> {
         self.rows(sql, vec![Value::Text(key.into())]).await
     }
 
@@ -166,7 +166,7 @@ fn me(user: User) -> Json<JsonValue> {
 ///
 /// NovaSulf machines are singled out because retrieving their after-sales files is
 /// the main use of this archive.
-async fn home(db: &State<Database>, user: User) -> Answer {
+pub(crate) async fn home(db: &State<Database>, user: User) -> Answer {
     let r = Reader::new(db, &user)?;
     let counts = r.rows(
         r#"SELECT (SELECT count(*) FROM "Produits") AS produits, (SELECT count(*) FROM "Composants") AS composants,
@@ -184,7 +184,7 @@ async fn home(db: &State<Database>, user: User) -> Answer {
 ///
 /// `q` is split into words that must all appear, in any order and in any field of
 /// the record. At most 60 results: beyond that, refining is faster than reading.
-async fn search(db: &State<Database>, user: User, q: &str) -> Answer {
+pub(crate) async fn search(db: &State<Database>, user: User, q: &str) -> Answer {
     let r = Reader::new(db, &user)?;
     let mut params = vec![Value::Text(q.trim().to_lowercase())];
     let condition = matches(TEXT_COLUMN, q, &mut params);
@@ -200,7 +200,7 @@ async fn search(db: &State<Database>, user: User, q: &str) -> Answer {
 /// `model` tells whether the embedding model is installed. The index only holds
 /// descriptions, open to every user: hence no masking and an unused `_user`, which
 /// still makes the token compulsory.
-async fn search_meaning(index: &State<Arc<Index>>, _user: User, q: String) -> Answer {
+pub(crate) async fn search_meaning(index: &State<Arc<Index>>, _user: User, q: String) -> Answer {
     let index = Arc::clone(index);
     let model = index.has_model();
     // The computation would otherwise freeze the other requests of this thread.
@@ -218,7 +218,7 @@ async fn search_meaning(index: &State<Arc<Index>>, _user: User, q: String) -> An
 #[get("/tables")]
 ///
 /// This covers what has no dedicated page: time sheets, stock movements, payments...
-async fn tables(db: &State<Database>, user: User) -> Answer {
+pub(crate) async fn tables(db: &State<Database>, user: User) -> Answer {
     let r = Reader::new(db, &user)?;
     Ok(Json(json!(catalogue(&r).await?)))
 }
@@ -275,7 +275,7 @@ impl Listing {
 /// * `filter`: `column:value`, exact match on a text column;
 /// * `sort`, `desc`: sort column and direction, entry order by default;
 /// * `page`: page number, starting at 0.
-async fn table(db: &State<Database>, user: User, name: &str, q: Option<&str>, filter: Option<&str>,
+pub(crate) async fn table(db: &State<Database>, user: User, name: &str, q: Option<&str>, filter: Option<&str>,
     sort: Option<&str>, desc: Option<bool>, page: Option<u32>) -> Answer {
     let r = Reader::new(db, &user)?;
     let l = Listing::new(&r, name, q.unwrap_or(""), filter, sort, desc.unwrap_or(false)).await?;
@@ -333,7 +333,7 @@ const DESCRIPTION: &str = "SELECT label, description FROM _descriptions WHERE re
 #[get("/product?<key>")]
 ///
 /// The tree has its own address, as it is slower and not always wanted.
-async fn product(db: &State<Database>, user: User, key: &str) -> Answer {
+pub(crate) async fn product(db: &State<Database>, user: User, key: &str) -> Answer {
     let r = Reader::new(db, &user)?;
     Ok(Json(json!({
         "record": r.one(r#"SELECT * FROM "Produits" WHERE "Réf. produit" = ?1"#, key, "Produit").await?,
@@ -354,7 +354,7 @@ type Pending = (Option<Row>, Option<String>, f64, Vec<String>);
 /// Returned as a flat list in display order, each entry carrying its `level`: the
 /// page can then fold branches without recursion.
 #[get("/product/tree?<key>")]
-async fn product_tree(db: &State<Database>, user: User, key: &str) -> Answer {
+pub(crate) async fn product_tree(db: &State<Database>, user: User, key: &str) -> Answer {
     let r = Reader::new(db, &user)?;
     let mut out: Vec<Row> = Vec::new();
     // Explicit stack instead of recursion, which async functions make awkward.
@@ -396,7 +396,7 @@ async fn product_tree(db: &State<Database>, user: User, key: &str) -> Answer {
 ///
 /// `suppliers` groups, for each source of supply, its contacts, the number of orders,
 /// the total quantity and the last purchase. `purchases` is the full history.
-async fn component(db: &State<Database>, user: User, key: &str) -> Answer {
+pub(crate) async fn component(db: &State<Database>, user: User, key: &str) -> Answer {
     let r = Reader::new(db, &user)?;
     let record = r.one(r#"SELECT * FROM "Composants" WHERE "Réf. composant" = ?1"#, key, "Composant").await?;
     let purchases = r.by(r#"SELECT "Date commande", "Fournisseur", "N° commande", "Désignation", "Qte", "Unité", "P.A.U.",
@@ -454,7 +454,7 @@ async fn supplier_contacts(r: &Reader, name: &str) -> Result<Vec<Row>, ApiError>
 ///
 /// Components are grouped: the question is "what do we buy there?", and the details
 /// are one click away on the component page.
-async fn supplier(db: &State<Database>, user: User, key: &str) -> Answer {
+pub(crate) async fn supplier(db: &State<Database>, user: User, key: &str) -> Answer {
     let r = Reader::new(db, &user)?;
     Ok(Json(json!({
         "record": r.one(r#"SELECT * FROM "Fournisseurs" WHERE "Fournisseur" = ?1"#, key, "Fournisseur").await?,
@@ -472,7 +472,7 @@ async fn supplier(db: &State<Database>, user: User, key: &str) -> Answer {
 ///
 /// `uses` tells which customer order or manufacturing order each line was bought
 /// for. The ERP called this an "affectation".
-async fn purchase_order(db: &State<Database>, user: User, key: f64) -> Answer {
+pub(crate) async fn purchase_order(db: &State<Database>, user: User, key: f64) -> Answer {
     let r = Reader::new(db, &user)?;
     let by = async |sql: &str| r.rows(sql, vec![Value::Real(key)]).await;
     let record = by(r#"SELECT * FROM "Commandes_fournisseurs" WHERE "N° commande" = ?1"#).await?
@@ -491,7 +491,7 @@ async fn purchase_order(db: &State<Database>, user: User, key: f64) -> Answer {
 ///
 /// Machines come separately from the orders: a customer with 200 orders of spare
 /// parts may own a single machine.
-async fn customer(db: &State<Database>, user: User, key: &str) -> Answer {
+pub(crate) async fn customer(db: &State<Database>, user: User, key: &str) -> Answer {
     let r = Reader::new(db, &user)?;
     Ok(Json(json!({
         "record": r.one(r#"SELECT * FROM "Clients" WHERE "Client" = ?1"#, key, "Client").await?,
@@ -514,7 +514,7 @@ async fn customer_contacts(r: &Reader, name: &str) -> Result<Vec<Row>, ApiError>
 ///
 /// An order line normally has one manufacturing order, but a machine may need several
 /// (one per sub-assembly) and a spare part taken from stock has none.
-async fn sales_order(db: &State<Database>, user: User, key: &str) -> Answer {
+pub(crate) async fn sales_order(db: &State<Database>, user: User, key: &str) -> Answer {
     let r = Reader::new(db, &user)?;
     Ok(Json(json!({
         "record": r.one(r#"SELECT * FROM "Commandes" WHERE "Commande" = ?1"#, key, "Commande").await?,
@@ -533,7 +533,7 @@ async fn sales_order(db: &State<Database>, user: User, key: &str) -> Answer {
 /// * `family`: `NOVASULF`, `COLORSULF`, `WATERSULF`, or absent for everything sold;
 /// * `parts`: true for spare parts and services;
 /// * `q`: words to search in the line, its notes and the customer's name.
-async fn sales(db: &State<Database>, user: User, family: Option<&str>, parts: Option<bool>, q: Option<&str>) -> Answer {
+pub(crate) async fn sales(db: &State<Database>, user: User, family: Option<&str>, parts: Option<bool>, q: Option<&str>) -> Answer {
     let r = Reader::new(db, &user)?;
     let mut params = vec![
         Value::Integer(!parts.unwrap_or(false) as i64),
@@ -556,7 +556,7 @@ async fn sales(db: &State<Database>, user: User, family: Option<&str>, parts: Op
 /// * `mentions`: other orders quoting that number, therefore certain;
 /// * `later`: everything the same customer bought afterwards, therefore only a lead
 ///   when the customer owns several machines.
-async fn machine(db: &State<Database>, user: User, order: &str, line: &str) -> Answer {
+pub(crate) async fn machine(db: &State<Database>, user: User, order: &str, line: &str) -> Answer {
     let r = Reader::new(db, &user)?;
     let pair = || vec![Value::Text(order.into()), Value::Text(line.into())];
     let sale = r.rows("SELECT * FROM _sales WHERE commande = ?1 AND ligne = ?2", pair()).await?

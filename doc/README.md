@@ -12,6 +12,7 @@
 | [8. Migration to Dolibarr](08-dolibarr-migration.md) | touching `migration/`, or loading the archive into Dolibarr |
 | [9. Free-text search](09-free-text-search.md) | touching `src/meaning.rs`, `src/gas.rs` or the model |
 | [10. Kubernetes](10-kubernetes.md) | touching `charts/`, or deploying with Argo CD |
+| [11. MCP server](11-mcp.md) | touching `src/mcp.rs`, or connecting an assistant |
 
 Keep this manual in step with the code: a change of architecture, interface, data
 model, configuration or workflow updates the relevant section in the same commit.
