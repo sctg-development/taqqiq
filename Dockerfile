@@ -17,7 +17,7 @@ COPY web/ ./
 RUN npm run build
 
 # --- Stage 2: server ---
-FROM rust:1.100.1-slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS server
+FROM rust:1.100.1-slim-trixie@sha256:ad7ede69a91f2774ba938f9beeb7971568f056854f269b7be7b27cfb4d72062e AS server
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY src/ src/
